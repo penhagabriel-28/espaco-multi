@@ -816,14 +816,27 @@ function DespesasPage() {
             <Table containerClassName="md:overflow-visible">
               <TableHeader>
                 <TableRow className="bg-muted/30">
-                  <TableHead className="md:px-3 lg:px-4">Conta</TableHead>
-                  <TableHead className="md:px-3 lg:px-4 text-center">Tipo</TableHead>
-                  <TableHead className="md:px-3 lg:px-4">Vencimento / Detalhamento</TableHead>
-                  <TableHead className="md:px-3 lg:px-4">Categoria</TableHead>
-                  <TableHead className="md:px-3 lg:px-4 text-right whitespace-nowrap">Valor Previsto</TableHead>
-                  <TableHead className="md:px-3 lg:px-4 text-right whitespace-nowrap">Valor Realizado</TableHead>
-                  <TableHead className="md:px-3 lg:px-4 text-center whitespace-nowrap">Status no Mês</TableHead>
-                  <TableHead className="md:px-3 lg:px-4 text-right whitespace-nowrap">Ação</TableHead>
+                  <TableHead className="md:pl-4 md:pr-2 lg:pl-5 lg:pr-2.5 2xl:pl-6 2xl:pr-3 text-xs font-semibold">
+                    Conta
+                  </TableHead>
+                  <TableHead className="md:px-2 lg:px-2.5 2xl:px-3 text-center text-xs font-semibold">
+                    Tipo
+                  </TableHead>
+                  <TableHead className="md:px-2 lg:px-3 2xl:px-4 text-xs font-semibold">
+                    Vencimento / Detalhes
+                  </TableHead>
+                  <TableHead className="md:px-2 lg:px-3 2xl:px-4 text-right text-xs font-semibold leading-tight">
+                    Valor Previsto
+                  </TableHead>
+                  <TableHead className="md:px-2 lg:px-3 2xl:px-4 text-right text-xs font-semibold leading-tight">
+                    Valor Realizado
+                  </TableHead>
+                  <TableHead className="md:px-2 lg:px-2.5 2xl:px-3.5 text-center text-xs font-semibold whitespace-nowrap">
+                    Status no Mês
+                  </TableHead>
+                  <TableHead className="md:pl-2 md:pr-4 lg:pl-2.5 lg:pr-5 2xl:pl-3 2xl:pr-6 text-right text-xs font-semibold whitespace-nowrap">
+                    Ação
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -834,28 +847,37 @@ function DespesasPage() {
 
                   return (
                     <TableRow key={conta.id} className="hover:bg-muted/30 transition-colors">
-                      {/* Nome */}
-                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 font-semibold text-foreground">
-                        <div className="flex items-center gap-2">
-                          {conta.isEmprestimo ? (
-                            <Receipt className="h-4 w-4 text-amber-500 shrink-0" />
-                          ) : conta.nome.toLowerCase().includes("aluguel") ? (
-                            <Building2 className="h-4 w-4 text-indigo-500 shrink-0" />
-                          ) : conta.nome.toLowerCase().includes("energia") ? (
-                            <Zap className="h-4 w-4 text-yellow-500 shrink-0" />
-                          ) : conta.nome.toLowerCase().includes("contador") ? (
-                            <Users className="h-4 w-4 text-blue-500 shrink-0" />
-                          ) : conta.nome.toLowerCase().includes("mercado") || conta.nome.toLowerCase().includes("supermercado") ? (
-                            <ShoppingBag className="h-4 w-4 text-emerald-500 shrink-0" />
-                          ) : (
-                            <DollarSign className="h-4 w-4 text-muted-foreground shrink-0" />
-                          )}
-                          <span>{conta.nome}</span>
+                      {/* Conta + Categoria */}
+                      <TableCell className="md:pl-4 md:pr-2 lg:pl-5 lg:pr-2.5 2xl:pl-6 2xl:pr-3 md:py-3.5 font-semibold text-foreground">
+                        <div className="flex items-start gap-2.5">
+                          <div className="h-7 w-7 rounded-md bg-muted/60 flex items-center justify-center shrink-0 mt-0.5">
+                            {conta.isEmprestimo ? (
+                              <Receipt className="h-4 w-4 text-amber-500 shrink-0" />
+                            ) : conta.nome.toLowerCase().includes("aluguel") ? (
+                              <Building2 className="h-4 w-4 text-indigo-500 shrink-0" />
+                            ) : conta.nome.toLowerCase().includes("energia") ? (
+                              <Zap className="h-4 w-4 text-yellow-500 shrink-0" />
+                            ) : conta.nome.toLowerCase().includes("contador") ? (
+                              <Users className="h-4 w-4 text-blue-500 shrink-0" />
+                            ) : conta.nome.toLowerCase().includes("mercado") || conta.nome.toLowerCase().includes("supermercado") ? (
+                              <ShoppingBag className="h-4 w-4 text-emerald-500 shrink-0" />
+                            ) : (
+                              <DollarSign className="h-4 w-4 text-muted-foreground shrink-0" />
+                            )}
+                          </div>
+                          <div className="min-w-0 space-y-1">
+                            <div className="text-[13px] lg:text-sm font-semibold leading-snug">
+                              {conta.nome}
+                            </div>
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted text-muted-foreground whitespace-nowrap">
+                              {conta.categoria}
+                            </span>
+                          </div>
                         </div>
                       </TableCell>
 
                       {/* Tipo */}
-                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 text-center">
+                      <TableCell className="md:px-2 lg:px-2.5 2xl:px-3 md:py-3.5 text-center">
                         <Select
                           value={conta.tipo}
                           onValueChange={(newTipo: "fixo" | "variavel") => {
@@ -868,7 +890,7 @@ function DespesasPage() {
                         >
                           <SelectTrigger
                             className={cn(
-                              "h-6 w-[88px] mx-auto text-[10px] font-bold uppercase cursor-pointer rounded-full px-2 shadow-2xs border",
+                              "h-6 w-[84px] mx-auto text-[10px] font-bold uppercase cursor-pointer rounded-full px-2 shadow-2xs border",
                               isFixo
                                 ? "border-blue-500/40 text-blue-700 bg-blue-50 hover:bg-blue-100/70"
                                 : "border-purple-500/40 text-purple-700 bg-purple-50 hover:bg-purple-100/70"
@@ -888,10 +910,10 @@ function DespesasPage() {
                       </TableCell>
 
                       {/* Vencimento / Detalhamento / Empréstimo / Repasse Pessoal */}
-                      <TableCell className="md:px-3 lg:px-4 md:py-3.5">
+                      <TableCell className="md:px-2 lg:px-3 2xl:px-4 md:py-3.5 max-w-[210px]">
                         {conta.isEmprestimo && infoEmprestimo ? (
-                          <div className="space-y-1.5 py-1">
-                            <div className="flex items-center gap-2 flex-wrap">
+                          <div className="space-y-1.5 py-0.5">
+                            <div className="flex items-center gap-x-1.5 gap-y-0.5 flex-wrap leading-tight">
                               <span className="font-bold text-xs text-amber-600 dark:text-amber-400">
                                 {infoEmprestimo.textoParcela}
                               </span>
@@ -907,12 +929,12 @@ function DespesasPage() {
                               />
                             </div>
                             <div className="flex items-center gap-1.5 pt-0.5">
-                              <span className="text-[11px] text-muted-foreground whitespace-nowrap">Vencimento:</span>
+                              <span className="text-[11px] text-muted-foreground whitespace-nowrap">Venc.:</span>
                               <Select
                                 value={String(conta.diaVencimento || 20)}
                                 onValueChange={(val) => handleUpdateDiaVencimento(conta.id, parseInt(val, 10))}
                               >
-                                <SelectTrigger className="h-6 w-[105px] text-[11px] font-semibold px-2 bg-background/90 border-border/80 hover:border-primary/50 transition-colors shadow-2xs">
+                                <SelectTrigger className="h-6 w-[92px] text-[11px] font-semibold px-2 bg-background/90 border-border/80 hover:border-primary/50 transition-colors shadow-2xs">
                                   <div className="flex items-center gap-1 truncate">
                                     <Calendar className="h-3 w-3 text-primary shrink-0" />
                                     <span>Dia {conta.diaVencimento || 20}</span>
@@ -930,18 +952,17 @@ function DespesasPage() {
                           </div>
                         ) : m.infoPessoal ? (
                           <div className="space-y-1">
-                            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground leading-tight">
                               <Users className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
                               <span>Repasses de {m.infoPessoal.mesAnteriorNome}</span>
                             </div>
                             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground flex-wrap">
-                              <span>Sessões já realizadas •</span>
-                              <span className="text-muted-foreground">Vencimento:</span>
+                              <span>Sessões realizadas •</span>
                               <Select
                                 value={String(conta.diaVencimento || 10)}
                                 onValueChange={(val) => handleUpdateDiaVencimento(conta.id, parseInt(val, 10))}
                               >
-                                <SelectTrigger className="h-6 w-[105px] text-[11px] font-semibold px-2 bg-background/90 border-border/80 hover:border-primary/50 transition-colors shadow-2xs">
+                                <SelectTrigger className="h-6 w-[92px] text-[11px] font-semibold px-2 bg-background/90 border-border/80 hover:border-primary/50 transition-colors shadow-2xs">
                                   <div className="flex items-center gap-1 truncate">
                                     <Calendar className="h-3 w-3 text-primary shrink-0" />
                                     <span>Dia {conta.diaVencimento || 10}</span>
@@ -958,13 +979,15 @@ function DespesasPage() {
                             </div>
                           </div>
                         ) : (
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-muted-foreground whitespace-nowrap">Vencimento:</span>
+                          <div className="flex items-center">
                             <Select
                               value={String(conta.diaVencimento || 10)}
                               onValueChange={(val) => handleUpdateDiaVencimento(conta.id, parseInt(val, 10))}
                             >
-                              <SelectTrigger className="h-7 w-[110px] text-xs font-semibold px-2.5 bg-background border-border/80 hover:border-primary/60 transition-colors shadow-2xs">
+                              <SelectTrigger
+                                aria-label={`Dia do vencimento de ${conta.nome}`}
+                                className="h-7 w-[104px] text-xs font-semibold px-2.5 bg-background border-border/80 hover:border-primary/60 transition-colors shadow-2xs"
+                              >
                                 <div className="flex items-center gap-1.5 truncate">
                                   <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
                                   <span>Dia {conta.diaVencimento || 10}</span>
@@ -982,15 +1005,8 @@ function DespesasPage() {
                         )}
                       </TableCell>
 
-                      {/* Categoria */}
-                      <TableCell className="md:px-3 lg:px-4 md:py-3.5">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-muted text-muted-foreground whitespace-nowrap">
-                          {conta.categoria}
-                        </span>
-                      </TableCell>
-
                       {/* Valor Previsto */}
-                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 text-right font-medium tabular-nums whitespace-nowrap">
+                      <TableCell className="md:px-2 lg:px-3 2xl:px-4 md:py-3.5 text-right font-medium tabular-nums whitespace-nowrap text-[13px] lg:text-sm">
                         {isFixo ? (
                           <span className="text-foreground font-semibold">
                             {brl(m.valorPrevistoFinal || conta.valorPadrao)}
@@ -1003,7 +1019,7 @@ function DespesasPage() {
                       </TableCell>
 
                       {/* Valor Realizado */}
-                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 text-right font-semibold tabular-nums whitespace-nowrap">
+                      <TableCell className="md:px-2 lg:px-3 2xl:px-4 md:py-3.5 text-right font-semibold tabular-nums whitespace-nowrap text-[13px] lg:text-sm">
                         {despesasEncontradas.length > 0 ? (
                           <div className="flex flex-col items-end">
                             <span className="text-emerald-600 dark:text-emerald-400">
@@ -1024,46 +1040,46 @@ function DespesasPage() {
                       </TableCell>
 
                       {/* Status */}
-                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 text-center whitespace-nowrap">
+                      <TableCell className="md:px-2 lg:px-2.5 2xl:px-3.5 md:py-3.5 text-center whitespace-nowrap">
                         {status === "pago" ? (
-                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1 text-[11px]">
-                            <CheckCircle2 className="h-3 w-3" /> Pago / Lançado
+                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1 text-[11px] px-2 py-0.5">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" /> Pago / Lançado
                           </Badge>
                         ) : status === "parcial" ? (
-                          <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 gap-1 text-[11px]">
-                            <Clock className="h-3 w-3" /> Pago Parcial
+                          <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 gap-1 text-[11px] px-2 py-0.5">
+                            <Clock className="h-3 w-3 shrink-0" /> Pago Parcial
                           </Badge>
                         ) : status === "pendente_lancado" ? (
-                          <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40 gap-1 text-[11px]">
-                            <Clock className="h-3 w-3" /> A Pagar (Lançado)
+                          <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40 gap-1 text-[11px] px-2 py-0.5">
+                            <Clock className="h-3 w-3 shrink-0" /> A Pagar (Lançado)
                           </Badge>
                         ) : isFixo ? (
-                          <Badge variant="outline" className="text-amber-600 dark:text-amber-400 border-amber-500/40 gap-1 text-[11px]">
-                            <Clock className="h-3 w-3" /> Pendente
+                          <Badge variant="outline" className="text-amber-600 dark:text-amber-400 border-amber-500/40 gap-1 text-[11px] px-2 py-0.5">
+                            <Clock className="h-3 w-3 shrink-0" /> Pendente
                           </Badge>
                         ) : (
-                          <Badge variant="outline" className="text-muted-foreground border-border gap-1 text-[11px]">
-                            <AlertCircle className="h-3 w-3" /> A Lançar
+                          <Badge variant="outline" className="text-muted-foreground border-border gap-1 text-[11px] px-2 py-0.5">
+                            <AlertCircle className="h-3 w-3 shrink-0" /> A Lançar
                           </Badge>
                         )}
                       </TableCell>
 
                       {/* Ação */}
-                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 text-right whitespace-nowrap">
+                      <TableCell className="md:pl-2 md:pr-4 lg:pl-2.5 lg:pr-5 2xl:pl-3 2xl:pr-6 md:py-3.5 text-right whitespace-nowrap">
                         {despesasEncontradas.length === 0 ? (
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-7 text-xs gap-1 border-primary/30 hover:bg-primary hover:text-primary-foreground transition-all"
+                            className="h-7 px-2.5 text-xs gap-1 border-primary/30 hover:bg-primary hover:text-primary-foreground transition-all"
                             onClick={() => handleLancarRecorrente(conta, infoEmprestimo, m.infoPessoal)}
                           >
-                            <Plus className="h-3 w-3" /> Lançar Despesa
+                            <Plus className="h-3 w-3 shrink-0" /> Lançar Despesa
                           </Button>
                         ) : (
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-7 text-xs text-muted-foreground hover:text-foreground"
+                            className="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground"
                             onClick={() => handleOpenEditExpense(despesasEncontradas[0])}
                             title="Editar lançamento realizado"
                           >
@@ -1493,13 +1509,13 @@ function DespesasPage() {
                   <Table containerClassName="md:overflow-visible">
                     <TableHeader>
                       <TableRow className="bg-muted/30">
-                        <TableHead className="md:px-4 lg:px-5 w-[120px] whitespace-nowrap">Data</TableHead>
-                        <TableHead className="md:px-4 lg:px-5">Descrição</TableHead>
-                        <TableHead className="md:px-4 lg:px-5 whitespace-nowrap">Categoria</TableHead>
-                        <TableHead className="md:px-4 lg:px-5 text-center whitespace-nowrap">Tipo</TableHead>
-                        <TableHead className="md:px-4 lg:px-5 text-center whitespace-nowrap">Status</TableHead>
-                        <TableHead className="md:px-4 lg:px-5 text-right whitespace-nowrap">Valor</TableHead>
-                        <TableHead className="md:px-4 lg:px-5 w-[110px] text-right whitespace-nowrap">Ações</TableHead>
+                        <TableHead className="md:pl-4 md:pr-2.5 lg:pl-5 lg:pr-3 2xl:pl-6 2xl:pr-4 w-[108px] text-xs font-semibold whitespace-nowrap">Data</TableHead>
+                        <TableHead className="md:px-3 lg:px-4 2xl:px-5 text-xs font-semibold">Descrição</TableHead>
+                        <TableHead className="md:px-2.5 lg:px-3.5 2xl:px-5 text-xs font-semibold whitespace-nowrap">Categoria</TableHead>
+                        <TableHead className="md:px-2.5 lg:px-3.5 2xl:px-5 text-center text-xs font-semibold whitespace-nowrap">Tipo</TableHead>
+                        <TableHead className="md:px-2.5 lg:px-3.5 2xl:px-5 text-center text-xs font-semibold whitespace-nowrap">Status</TableHead>
+                        <TableHead className="md:px-2.5 lg:px-3.5 2xl:px-5 text-right text-xs font-semibold whitespace-nowrap">Valor</TableHead>
+                        <TableHead className="md:pl-2.5 md:pr-4 lg:pl-3 lg:pr-5 2xl:pl-4 2xl:pr-6 w-[98px] text-right text-xs font-semibold whitespace-nowrap">Ações</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1510,18 +1526,18 @@ function DespesasPage() {
 
                         return (
                           <TableRow key={d.id} className="hover:bg-muted/30 transition-colors">
-                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 font-medium text-xs text-muted-foreground whitespace-nowrap">
+                            <TableCell className="md:pl-4 md:pr-2.5 lg:pl-5 lg:pr-3 2xl:pl-6 2xl:pr-4 md:py-3.5 font-medium text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                               {format(new Date(d.data + "T12:00:00"), "dd/MM/yyyy")}
                             </TableCell>
-                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 text-sm font-medium text-foreground leading-snug break-words">
+                            <TableCell className="md:px-3 lg:px-4 2xl:px-5 md:py-3.5 text-sm font-medium text-foreground leading-snug break-words">
                               {meta.descricaoLimpa}
                             </TableCell>
-                            <TableCell className="md:px-4 lg:px-5 md:py-3.5">
+                            <TableCell className="md:px-2.5 lg:px-3.5 2xl:px-5 md:py-3.5">
                               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-muted text-muted-foreground whitespace-nowrap">
                                 {d.categoria || "Outros"}
                               </span>
                             </TableCell>
-                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 text-center whitespace-nowrap">
+                            <TableCell className="md:px-2.5 lg:px-3.5 2xl:px-5 md:py-3.5 text-center whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={() => toggleExpenseTipoMutation.mutate(d)}
@@ -1541,7 +1557,7 @@ function DespesasPage() {
                                 </Badge>
                               </button>
                             </TableCell>
-                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 text-center whitespace-nowrap">
+                            <TableCell className="md:px-2.5 lg:px-3.5 2xl:px-5 md:py-3.5 text-center whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={() => toggleExpenseStatusMutation.mutate(d)}
@@ -1569,10 +1585,10 @@ function DespesasPage() {
                                 </Badge>
                               </button>
                             </TableCell>
-                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                            <TableCell className="md:px-2.5 lg:px-3.5 2xl:px-5 md:py-3.5 text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
                               {brl(Number(d.valor))}
                             </TableCell>
-                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 text-right whitespace-nowrap">
+                            <TableCell className="md:pl-2.5 md:pr-4 lg:pl-3 lg:pr-5 2xl:pl-4 2xl:pr-6 md:py-3.5 text-right whitespace-nowrap">
                               <div className="flex justify-end gap-1.5">
                                 <Button
                                   variant="ghost"
