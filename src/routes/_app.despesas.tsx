@@ -812,18 +812,18 @@ function DespesasPage() {
 
         <CardContent className="p-0">
           {/* Visualização em Tabela para Desktop (>= md) */}
-          <div className="overflow-x-auto hidden md:block">
-            <Table>
+          <div className="hidden md:block">
+            <Table containerClassName="md:overflow-visible">
               <TableHeader>
                 <TableRow className="bg-muted/30">
-                  <TableHead className="w-[200px]">Conta</TableHead>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Vencimento / Detalhamento</TableHead>
-                  <TableHead>Categoria</TableHead>
-                  <TableHead className="text-right">Valor Previsto</TableHead>
-                  <TableHead className="text-right">Valor Realizado</TableHead>
-                  <TableHead className="text-center">Status no Mês</TableHead>
-                  <TableHead className="text-right w-[140px]">Ação</TableHead>
+                  <TableHead className="md:px-3 lg:px-4">Conta</TableHead>
+                  <TableHead className="md:px-3 lg:px-4 text-center">Tipo</TableHead>
+                  <TableHead className="md:px-3 lg:px-4">Vencimento / Detalhamento</TableHead>
+                  <TableHead className="md:px-3 lg:px-4">Categoria</TableHead>
+                  <TableHead className="md:px-3 lg:px-4 text-right whitespace-nowrap">Valor Previsto</TableHead>
+                  <TableHead className="md:px-3 lg:px-4 text-right whitespace-nowrap">Valor Realizado</TableHead>
+                  <TableHead className="md:px-3 lg:px-4 text-center whitespace-nowrap">Status no Mês</TableHead>
+                  <TableHead className="md:px-3 lg:px-4 text-right whitespace-nowrap">Ação</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -835,7 +835,7 @@ function DespesasPage() {
                   return (
                     <TableRow key={conta.id} className="hover:bg-muted/30 transition-colors">
                       {/* Nome */}
-                      <TableCell className="font-semibold text-foreground">
+                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 font-semibold text-foreground">
                         <div className="flex items-center gap-2">
                           {conta.isEmprestimo ? (
                             <Receipt className="h-4 w-4 text-amber-500 shrink-0" />
@@ -855,7 +855,7 @@ function DespesasPage() {
                       </TableCell>
 
                       {/* Tipo */}
-                      <TableCell className="text-center">
+                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 text-center">
                         <Select
                           value={conta.tipo}
                           onValueChange={(newTipo: "fixo" | "variavel") => {
@@ -868,7 +868,7 @@ function DespesasPage() {
                         >
                           <SelectTrigger
                             className={cn(
-                              "h-6 w-[88px] text-[10px] font-bold uppercase cursor-pointer rounded-full px-2 shadow-2xs border",
+                              "h-6 w-[88px] mx-auto text-[10px] font-bold uppercase cursor-pointer rounded-full px-2 shadow-2xs border",
                               isFixo
                                 ? "border-blue-500/40 text-blue-700 bg-blue-50 hover:bg-blue-100/70"
                                 : "border-purple-500/40 text-purple-700 bg-purple-50 hover:bg-purple-100/70"
@@ -888,10 +888,10 @@ function DespesasPage() {
                       </TableCell>
 
                       {/* Vencimento / Detalhamento / Empréstimo / Repasse Pessoal */}
-                      <TableCell>
+                      <TableCell className="md:px-3 lg:px-4 md:py-3.5">
                         {conta.isEmprestimo && infoEmprestimo ? (
-                          <div className="space-y-1.5 py-1 max-w-[280px]">
-                            <div className="flex items-center gap-2">
+                          <div className="space-y-1.5 py-1">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <span className="font-bold text-xs text-amber-600 dark:text-amber-400">
                                 {infoEmprestimo.textoParcela}
                               </span>
@@ -929,7 +929,7 @@ function DespesasPage() {
                             </div>
                           </div>
                         ) : m.infoPessoal ? (
-                          <div className="space-y-1 max-w-[280px]">
+                          <div className="space-y-1">
                             <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                               <Users className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
                               <span>Repasses de {m.infoPessoal.mesAnteriorNome}</span>
@@ -983,14 +983,14 @@ function DespesasPage() {
                       </TableCell>
 
                       {/* Categoria */}
-                      <TableCell>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-muted text-muted-foreground">
+                      <TableCell className="md:px-3 lg:px-4 md:py-3.5">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-muted text-muted-foreground whitespace-nowrap">
                           {conta.categoria}
                         </span>
                       </TableCell>
 
                       {/* Valor Previsto */}
-                      <TableCell className="text-right font-medium">
+                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 text-right font-medium tabular-nums whitespace-nowrap">
                         {isFixo ? (
                           <span className="text-foreground font-semibold">
                             {brl(m.valorPrevistoFinal || conta.valorPadrao)}
@@ -1003,7 +1003,7 @@ function DespesasPage() {
                       </TableCell>
 
                       {/* Valor Realizado */}
-                      <TableCell className="text-right font-semibold">
+                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 text-right font-semibold tabular-nums whitespace-nowrap">
                         {despesasEncontradas.length > 0 ? (
                           <div className="flex flex-col items-end">
                             <span className="text-emerald-600 dark:text-emerald-400">
@@ -1024,7 +1024,7 @@ function DespesasPage() {
                       </TableCell>
 
                       {/* Status */}
-                      <TableCell className="text-center">
+                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 text-center whitespace-nowrap">
                         {status === "pago" ? (
                           <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1 text-[11px]">
                             <CheckCircle2 className="h-3 w-3" /> Pago / Lançado
@@ -1049,7 +1049,7 @@ function DespesasPage() {
                       </TableCell>
 
                       {/* Ação */}
-                      <TableCell className="text-right">
+                      <TableCell className="md:px-3 lg:px-4 md:py-3.5 text-right whitespace-nowrap">
                         {despesasEncontradas.length === 0 ? (
                           <Button
                             variant="outline"
@@ -1283,10 +1283,10 @@ function DespesasPage() {
         </CardContent>
       </Card>
 
-      {/* Grid: Formulário Manual e Tabela Geral de Despesas Registradas */}
-      <div className="grid gap-6 lg:grid-cols-3 w-full max-w-full" ref={formRef}>
+      {/* Formulário Manual e Tabela Geral de Despesas Registradas (Largura total no desktop) */}
+      <div className="space-y-6 w-full max-w-full" ref={formRef}>
         {/* Formulário de Cadastro Manual */}
-        <div className="space-y-6 lg:col-span-1 w-full max-w-full">
+        <div className="w-full max-w-full">
           <Card className="w-full max-w-full border-border shadow-sm">
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-bold flex items-center gap-2">
@@ -1298,8 +1298,8 @@ function DespesasPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-1.5">
+              <form onSubmit={handleSubmit} className="grid grid-cols-2 md:grid-cols-12 gap-3 md:gap-4 items-end">
+                <div className="space-y-1.5 col-span-2 md:col-span-6">
                   <Label htmlFor="expense-desc" className="text-xs">
                     Descrição *
                   </Label>
@@ -1313,36 +1313,35 @@ function DespesasPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="expense-value" className="text-xs">
-                      Valor (R$) *
-                    </Label>
-                    <Input
-                      id="expense-value"
-                      placeholder="0,00"
-                      value={valor}
-                      onChange={(e) => setValor(e.target.value)}
-                      required
-                      className="h-9 text-sm font-semibold text-rose-600 dark:text-rose-400"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="expense-date" className="text-xs">
-                      Data *
-                    </Label>
-                    <Input
-                      id="expense-date"
-                      type="date"
-                      value={data}
-                      onChange={(e) => setData(e.target.value)}
-                      required
-                      className="h-9 text-sm"
-                    />
-                  </div>
+                <div className="space-y-1.5 col-span-1 md:col-span-3">
+                  <Label htmlFor="expense-value" className="text-xs">
+                    Valor (R$) *
+                  </Label>
+                  <Input
+                    id="expense-value"
+                    placeholder="0,00"
+                    value={valor}
+                    onChange={(e) => setValor(e.target.value)}
+                    required
+                    className="h-9 text-sm font-semibold text-rose-600 dark:text-rose-400"
+                  />
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 col-span-1 md:col-span-3">
+                  <Label htmlFor="expense-date" className="text-xs">
+                    Data *
+                  </Label>
+                  <Input
+                    id="expense-date"
+                    type="date"
+                    value={data}
+                    onChange={(e) => setData(e.target.value)}
+                    required
+                    className="h-9 text-sm"
+                  />
+                </div>
+
+                <div className="space-y-1.5 col-span-2 md:col-span-3">
                   <Label htmlFor="expense-category" className="text-xs">
                     Categoria
                   </Label>
@@ -1363,79 +1362,79 @@ function DespesasPage() {
                   </Select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="expense-status" className="text-xs">
-                      Status de Pagamento
-                    </Label>
-                    <Select
-                      value={statusPagamento}
-                      onValueChange={(val: "pago" | "pendente") => setStatusPagamento(val)}
-                    >
-                      <SelectTrigger id="expense-status" className="h-9 text-xs w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="pago" className="text-emerald-700 font-semibold text-xs">
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                            Paga (Quitada)
-                          </span>
-                        </SelectItem>
-                        <SelectItem value="pendente" className="text-amber-700 font-semibold text-xs">
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full bg-amber-500" />
-                            Pendente (A Pagar)
-                          </span>
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="expense-tipo" className="text-xs">
-                      Tipo de Despesa
-                    </Label>
-                    <Select
-                      value={tipoDespesa}
-                      onValueChange={(val: "fixo" | "variavel") => setTipoDespesa(val)}
-                    >
-                      <SelectTrigger id="expense-tipo" className="h-9 text-xs w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="fixo" className="text-blue-700 font-semibold text-xs">
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full bg-blue-500" />
-                            Fixa
-                          </span>
-                        </SelectItem>
-                        <SelectItem value="variavel" className="text-purple-700 font-semibold text-xs">
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full bg-purple-500" />
-                            Variável
-                          </span>
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
+                <div className="space-y-1.5 col-span-1 md:col-span-3">
+                  <Label htmlFor="expense-status" className="text-xs">
+                    Status de Pagamento
+                  </Label>
+                  <Select
+                    value={statusPagamento}
+                    onValueChange={(val: "pago" | "pendente") => setStatusPagamento(val)}
+                  >
+                    <SelectTrigger id="expense-status" className="h-9 text-xs w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="pago" className="text-emerald-700 font-semibold text-xs">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                          Paga (Quitada)
+                        </span>
+                      </SelectItem>
+                      <SelectItem value="pendente" className="text-amber-700 font-semibold text-xs">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-amber-500" />
+                          Pendente (A Pagar)
+                        </span>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
 
-                <Button
-                  type="submit"
-                  disabled={isMutating}
-                  className="w-full flex items-center justify-center gap-2 h-9 text-xs font-semibold"
-                >
-                  <Plus className="h-4 w-4" /> Salvar no Caixa
-                </Button>
+                <div className="space-y-1.5 col-span-1 md:col-span-3">
+                  <Label htmlFor="expense-tipo" className="text-xs">
+                    Tipo de Despesa
+                  </Label>
+                  <Select
+                    value={tipoDespesa}
+                    onValueChange={(val: "fixo" | "variavel") => setTipoDespesa(val)}
+                  >
+                    <SelectTrigger id="expense-tipo" className="h-9 text-xs w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="fixo" className="text-blue-700 font-semibold text-xs">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-blue-500" />
+                          Fixa
+                        </span>
+                      </SelectItem>
+                      <SelectItem value="variavel" className="text-purple-700 font-semibold text-xs">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-purple-500" />
+                          Variável
+                        </span>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="col-span-2 md:col-span-3">
+                  <Button
+                    type="submit"
+                    disabled={isMutating}
+                    className="w-full flex items-center justify-center gap-2 h-9 text-xs font-semibold"
+                  >
+                    <Plus className="h-4 w-4" /> Salvar no Caixa
+                  </Button>
+                </div>
               </form>
             </CardContent>
           </Card>
         </div>
 
         {/* Lista Geral de Todas as Despesas Registradas */}
-        <Card className="w-full max-w-full border-border shadow-sm lg:col-span-2 overflow-hidden">
-          <CardHeader className="pb-3 border-b">
+        <Card className="w-full max-w-full border-border shadow-sm overflow-hidden">
+          <CardHeader className="pb-3 border-b md:px-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
                 <CardTitle className="text-base font-bold">
@@ -1447,8 +1446,8 @@ function DespesasPage() {
               </div>
 
               {/* Filtros da tabela */}
-              <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-                <div className="relative flex-1 sm:min-w-[150px]">
+              <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
+                <div className="relative flex-1 sm:w-[220px]">
                   <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     placeholder="Buscar despesa..."
@@ -1459,7 +1458,7 @@ function DespesasPage() {
                 </div>
 
                 <Select value={filtroCategoria} onValueChange={setFiltroCategoria}>
-                  <SelectTrigger className="h-8 text-xs w-[130px] shrink-0">
+                  <SelectTrigger className="h-8 text-xs w-[155px] shrink-0">
                     <SelectValue placeholder="Categoria" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1489,18 +1488,18 @@ function DespesasPage() {
               </div>
             ) : (
               <>
-                {/* Desktop: Tabela clássica completa */}
-                <div className="overflow-x-auto max-h-[500px] hidden md:block">
-                  <Table>
+                {/* Desktop: Tabela espaçosa em largura total sem barra de rolagem */}
+                <div className="hidden md:block">
+                  <Table containerClassName="md:overflow-visible">
                     <TableHeader>
-                      <TableRow className="bg-muted/20">
-                        <TableHead>Data</TableHead>
-                        <TableHead>Descrição</TableHead>
-                        <TableHead>Categoria</TableHead>
-                        <TableHead className="text-center">Tipo</TableHead>
-                        <TableHead className="text-center">Status</TableHead>
-                        <TableHead className="text-right">Valor</TableHead>
-                        <TableHead className="w-[100px] text-right">Ações</TableHead>
+                      <TableRow className="bg-muted/30">
+                        <TableHead className="md:px-4 lg:px-5 w-[120px] whitespace-nowrap">Data</TableHead>
+                        <TableHead className="md:px-4 lg:px-5">Descrição</TableHead>
+                        <TableHead className="md:px-4 lg:px-5 whitespace-nowrap">Categoria</TableHead>
+                        <TableHead className="md:px-4 lg:px-5 text-center whitespace-nowrap">Tipo</TableHead>
+                        <TableHead className="md:px-4 lg:px-5 text-center whitespace-nowrap">Status</TableHead>
+                        <TableHead className="md:px-4 lg:px-5 text-right whitespace-nowrap">Valor</TableHead>
+                        <TableHead className="md:px-4 lg:px-5 w-[110px] text-right whitespace-nowrap">Ações</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1510,19 +1509,19 @@ function DespesasPage() {
                         const isFixa = meta.tipo === "fixo";
 
                         return (
-                          <TableRow key={d.id} className="hover:bg-muted/30">
-                            <TableCell className="font-medium text-xs whitespace-nowrap">
+                          <TableRow key={d.id} className="hover:bg-muted/30 transition-colors">
+                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 font-medium text-xs text-muted-foreground whitespace-nowrap">
                               {format(new Date(d.data + "T12:00:00"), "dd/MM/yyyy")}
                             </TableCell>
-                            <TableCell className="max-w-[200px] truncate text-sm font-medium" title={meta.descricaoLimpa}>
+                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 text-sm font-medium text-foreground leading-snug break-words">
                               {meta.descricaoLimpa}
                             </TableCell>
-                            <TableCell>
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-muted-foreground whitespace-nowrap">
+                            <TableCell className="md:px-4 lg:px-5 md:py-3.5">
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-muted text-muted-foreground whitespace-nowrap">
                                 {d.categoria || "Outros"}
                               </span>
                             </TableCell>
-                            <TableCell className="text-center">
+                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 text-center whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={() => toggleExpenseTipoMutation.mutate(d)}
@@ -1532,7 +1531,7 @@ function DespesasPage() {
                                 <Badge
                                   variant="outline"
                                   className={cn(
-                                    "text-[10px] font-semibold uppercase px-2 py-0.5 cursor-pointer shadow-2xs",
+                                    "text-[10px] font-semibold uppercase px-2.5 py-0.5 cursor-pointer shadow-2xs",
                                     isFixa
                                       ? "bg-blue-50 text-blue-700 border-blue-300 hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-300"
                                       : "bg-purple-50 text-purple-700 border-purple-300 hover:bg-purple-100 dark:bg-purple-950/50 dark:text-purple-300"
@@ -1542,7 +1541,7 @@ function DespesasPage() {
                                 </Badge>
                               </button>
                             </TableCell>
-                            <TableCell className="text-center">
+                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 text-center whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={() => toggleExpenseStatusMutation.mutate(d)}
@@ -1552,7 +1551,7 @@ function DespesasPage() {
                                 <Badge
                                   variant="outline"
                                   className={cn(
-                                    "text-[10px] font-semibold uppercase px-2 py-0.5 cursor-pointer gap-1 shadow-2xs",
+                                    "text-[10px] font-semibold uppercase px-2.5 py-0.5 cursor-pointer gap-1 shadow-2xs",
                                     isPaga
                                       ? "bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300"
                                       : "bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300"
@@ -1570,15 +1569,15 @@ function DespesasPage() {
                                 </Badge>
                               </button>
                             </TableCell>
-                            <TableCell className="text-right font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
                               {brl(Number(d.valor))}
                             </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex justify-end gap-1">
+                            <TableCell className="md:px-4 lg:px-5 md:py-3.5 text-right whitespace-nowrap">
+                              <div className="flex justify-end gap-1.5">
                                 <Button
                                   variant="ghost"
                                   size="icon"
-                                  className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                                  className="h-8 w-8 text-muted-foreground hover:text-foreground cursor-pointer"
                                   onClick={() => handleOpenEditExpense(d)}
                                   title="Editar Despesa"
                                 >
@@ -1589,7 +1588,7 @@ function DespesasPage() {
                                     <Button
                                       variant="ghost"
                                       size="icon"
-                                      className="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
+                                      className="h-8 w-8 text-muted-foreground hover:text-destructive cursor-pointer"
                                       title="Excluir Despesa"
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
