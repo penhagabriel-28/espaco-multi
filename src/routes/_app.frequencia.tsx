@@ -204,6 +204,64 @@ const STATUS_LABEL: Record<string, string> = {
   ferias: "Férias",
 };
 
+const STATUS_OPTIONS = [
+  {
+    value: "realizado",
+    label: "Realizado",
+    dotClass: "bg-blue-500",
+    triggerClass: "border-blue-500/40 text-blue-700 bg-blue-50 hover:bg-blue-100/70",
+    itemClass: "text-blue-700 dark:text-blue-400",
+  },
+  {
+    value: "confirmado",
+    label: "Confirmado",
+    dotClass: "bg-green-500",
+    triggerClass: "border-green-500/40 text-green-700 bg-green-50 hover:bg-green-100/70",
+    itemClass: "text-green-700 dark:text-green-400",
+  },
+  {
+    value: "pago",
+    label: "Pago",
+    dotClass: "bg-emerald-500",
+    triggerClass: "border-emerald-500/40 text-emerald-700 bg-emerald-50 hover:bg-emerald-100/70",
+    itemClass: "text-emerald-700 dark:text-emerald-400",
+  },
+  {
+    value: "pendente",
+    label: "Pendente",
+    dotClass: "bg-yellow-500",
+    triggerClass: "border-yellow-500/40 text-yellow-700 bg-yellow-50 hover:bg-yellow-100/70",
+    itemClass: "text-yellow-700 dark:text-yellow-400",
+  },
+  {
+    value: "falta",
+    label: "Falta",
+    dotClass: "bg-orange-500",
+    triggerClass: "border-orange-500/40 text-orange-700 bg-orange-50 hover:bg-orange-100/70",
+    itemClass: "text-orange-700 dark:text-orange-400",
+  },
+  {
+    value: "cancelado",
+    label: "Cancelado",
+    dotClass: "bg-red-500",
+    triggerClass: "border-red-500/40 text-red-700 bg-red-50 hover:bg-red-100/70",
+    itemClass: "text-red-700 dark:text-red-400",
+  },
+  {
+    value: "ferias",
+    label: "Férias",
+    dotClass: "bg-sky-500",
+    triggerClass: "border-sky-500/40 text-sky-700 bg-sky-50 hover:bg-sky-100/70",
+    itemClass: "text-sky-700 dark:text-sky-400",
+  },
+] as const;
+
+const STATUS_OPTION_MAP: Record<string, (typeof STATUS_OPTIONS)[number]> = Object.fromEntries(
+  STATUS_OPTIONS.map((opt) => [opt.value, opt])
+);
+
+const BULK_CHUNK_SIZE = 50;
+
 function FrequenciaPage() {
   const qc = useQueryClient();
   const today = new Date();
@@ -256,6 +314,9 @@ function FrequenciaPage() {
   }, [pacsPopoverOpen]);
 
   const [deleteConfirmAgId, setDeleteConfirmAgId] = useState<string | null>(null);
+  const [selectedSessionIds, setSelectedSessionIds] = useState<string[]>([]);
+  const [bulkStatus, setBulkStatus] = useState<string>("");
+  const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
 
   // Fetch Professionals
   const { data: profissionais = [] } = useQuery({
@@ -422,6 +483,34 @@ function FrequenciaPage() {
     }
     return list;
   }, [agendamentos, selectedProfs, selectedPacs]);
+
+  // Keep selected session IDs aligned with currently visible sessions
+  useEffect(() => {
+    const visibleIds = new Set(filteredAgendamentos.map((a: any) => a.id));
+    setSelectedSessionIds((prev) => {
+      const next = prev.filter((id) => visibleIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [filteredAgendamentos]);
+
+  const selectedSessionSet = useMemo(() => new Set(selectedSessionIds), [selectedSessionIds]);
+  const allVisibleSelected =
+    filteredAgendamentos.length > 0 &&
+    filteredAgendamentos.every((a: any) => selectedSessionSet.has(a.id));
+
+  const toggleSelectSession = (agId: string) => {
+    setSelectedSessionIds((prev) =>
+      prev.includes(agId) ? prev.filter((id) => id !== agId) : [...prev, agId]
+    );
+  };
+
+  const toggleSelectAllSessions = () => {
+    if (allVisibleSelected) {
+      setSelectedSessionIds([]);
+    } else {
+      setSelectedSessionIds(filteredAgendamentos.map((a: any) => a.id));
+    }
+  };
 
   // Fetch all Patients who have sessions for reporting dropdown
   const reportPatients = useMemo(() => {
@@ -605,6 +694,15 @@ function FrequenciaPage() {
     },
   });
 
+  const invalidateSessionQueries = () => {
+    qc.invalidateQueries({ queryKey: ["freq-agendamentos"] });
+    qc.invalidateQueries({ queryKey: ["agendamentos"] });
+    qc.invalidateQueries({ queryKey: ["paciente-ags"] });
+    qc.invalidateQueries({ queryKey: ["paciente"] });
+    qc.invalidateQueries({ queryKey: ["faturas"] });
+    qc.invalidateQueries({ queryKey: ["dir-faturas"] });
+  };
+
   // Delete Agenda Session (Appointment) Mutation
   const deleteAgendamentoMutation = useMutation({
     mutationFn: async (agId: string) => {
@@ -613,14 +711,46 @@ function FrequenciaPage() {
         .delete()
         .eq("id", agId);
       if (error) throw error;
+      return agId;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["freq-agendamentos"] });
+    onSuccess: (agId) => {
+      setSelectedSessionIds((prev) => prev.filter((id) => id !== agId));
+      invalidateSessionQueries();
       toast.success("Sessão excluída com sucesso!");
     },
     onError: (err: any) => {
       console.error(err);
       toast.error("Erro ao excluir sessão: " + err.message);
+    },
+  });
+
+  // Bulk Delete Sessions Mutation
+  const bulkDeleteAgendamentosMutation = useMutation({
+    mutationFn: async (agIds: string[]) => {
+      if (agIds.length === 0) return 0;
+      for (let i = 0; i < agIds.length; i += BULK_CHUNK_SIZE) {
+        const chunk = agIds.slice(i, i + BULK_CHUNK_SIZE);
+        const { error } = await supabase
+          .from("agendamentos")
+          .delete()
+          .in("id", chunk);
+        if (error) throw error;
+      }
+      return agIds.length;
+    },
+    onSuccess: (count) => {
+      setSelectedSessionIds([]);
+      setBulkDeleteConfirmOpen(false);
+      invalidateSessionQueries();
+      toast.success(
+        count === 1
+          ? "1 sessão excluída com sucesso!"
+          : `${count} sessões excluídas com sucesso!`
+      );
+    },
+    onError: (err: any) => {
+      console.error(err);
+      toast.error("Erro ao excluir sessões selecionadas: " + err.message);
     },
   });
 
@@ -636,16 +766,46 @@ function FrequenciaPage() {
     },
     onSuccess: ({ status }) => {
       toast.success(`Status da sessão atualizado para "${STATUS_LABEL[status] || status}"`);
-      qc.invalidateQueries({ queryKey: ["freq-agendamentos"] });
-      qc.invalidateQueries({ queryKey: ["agendamentos"] });
-      qc.invalidateQueries({ queryKey: ["paciente-ags"] });
-      qc.invalidateQueries({ queryKey: ["paciente"] });
+      invalidateSessionQueries();
     },
     onError: (err: any) => {
       console.error(err);
       toast.error("Erro ao atualizar status: " + err.message);
     },
   });
+
+  // Bulk Update Status Mutation
+  const bulkUpdateStatusMutation = useMutation({
+    mutationFn: async ({ agIds, status }: { agIds: string[]; status: string }) => {
+      if (agIds.length === 0) return { count: 0, status };
+      for (let i = 0; i < agIds.length; i += BULK_CHUNK_SIZE) {
+        const chunk = agIds.slice(i, i + BULK_CHUNK_SIZE);
+        const { error } = await supabase
+          .from("agendamentos")
+          .update({ status } as any)
+          .in("id", chunk);
+        if (error) throw error;
+      }
+      return { count: agIds.length, status };
+    },
+    onSuccess: ({ count, status }) => {
+      setSelectedSessionIds([]);
+      setBulkStatus("");
+      invalidateSessionQueries();
+      toast.success(
+        count === 1
+          ? `Status de 1 sessão atualizado para "${STATUS_LABEL[status] || status}"!`
+          : `Status de ${count} sessões atualizado para "${STATUS_LABEL[status] || status}"!`
+      );
+    },
+    onError: (err: any) => {
+      console.error(err);
+      toast.error("Erro ao atualizar status das sessões: " + err.message);
+    },
+  });
+
+  const isBulkMutating =
+    bulkDeleteAgendamentosMutation.isPending || bulkUpdateStatusMutation.isPending;
 
   const handleOpenSign = (ag: any) => {
     let initialName = "";
@@ -1003,23 +1163,152 @@ function FrequenciaPage() {
               </div>
             ) : (
               <>
+                {/* Barra de ações em massa quando há sessões selecionadas */}
+                {selectedSessionIds.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-primary/5 border-b border-primary/20">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge className="bg-primary text-primary-foreground px-2.5 py-0.5 text-xs font-semibold">
+                        {selectedSessionIds.length}{" "}
+                        {selectedSessionIds.length === 1
+                          ? "sessão selecionada"
+                          : "sessões selecionadas"}
+                      </Badge>
+                      {selectedSessionIds.length < filteredAgendamentos.length && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            setSelectedSessionIds(filteredAgendamentos.map((a: any) => a.id))
+                          }
+                          className="h-7 px-2 text-xs text-primary hover:text-primary hover:bg-primary/10 cursor-pointer"
+                        >
+                          Selecionar todas ({filteredAgendamentos.length})
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedSessionIds([]);
+                          setBulkStatus("");
+                        }}
+                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        Limpar seleção
+                      </Button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                      <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
+                        <Select
+                          value={bulkStatus}
+                          onValueChange={setBulkStatus}
+                          disabled={isBulkMutating}
+                        >
+                          <SelectTrigger className="h-8 w-full sm:w-[180px] text-xs bg-background">
+                            <SelectValue placeholder="Alterar status para..." />
+                          </SelectTrigger>
+                          <SelectContent align="end">
+                            {STATUS_OPTIONS.map((opt) => (
+                              <SelectItem
+                                key={opt.value}
+                                value={opt.value}
+                                className={cn("text-xs font-semibold", opt.itemClass)}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span className={cn("w-2 h-2 rounded-full", opt.dotClass)} />
+                                  {opt.label}
+                                </span>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={!bulkStatus || isBulkMutating}
+                          onClick={() =>
+                            bulkUpdateStatusMutation.mutate({
+                              agIds: selectedSessionIds,
+                              status: bulkStatus,
+                            })
+                          }
+                          className="h-8 text-xs px-3 shrink-0 gap-1.5 cursor-pointer"
+                        >
+                          {bulkUpdateStatusMutation.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          )}
+                          Aplicar Status
+                        </Button>
+                      </div>
+
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={isBulkMutating}
+                        onClick={() => setBulkDeleteConfirmOpen(true)}
+                        className="h-8 text-xs px-3 gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Excluir ({selectedSessionIds.length})
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Visualização Mobile (celular) */}
                 <div className="md:hidden divide-y divide-border/60">
+                  <div className="px-4 py-2.5 bg-muted/20 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer select-none">
+                      <Checkbox
+                        checked={allVisibleSelected}
+                        onCheckedChange={toggleSelectAllSessions}
+                        aria-label="Selecionar todas as sessões"
+                      />
+                      <span>
+                        {allVisibleSelected
+                          ? `Todas selecionadas (${filteredAgendamentos.length})`
+                          : `Selecionar todas (${filteredAgendamentos.length})`}
+                      </span>
+                    </label>
+                  </div>
                   {filteredAgendamentos.map((a: any) => {
                     const signed = !!a.data_assinatura || !!a.nome_assinante;
                     const isApoio = a.servicos?.nome?.toLowerCase() === "apoio";
+                    const isSelected = selectedSessionSet.has(a.id);
+                    const statusOpt = STATUS_OPTION_MAP[a.status || "pendente"];
                     return (
-                      <div key={a.id} className="p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div className="space-y-0.5">
-                            <span className="text-sm font-semibold text-foreground">
-                              {format(new Date(a.data_inicio), "dd/MM/yyyy")}
-                            </span>
-                            <span className="text-[11px] text-muted-foreground block capitalize">
-                              {format(new Date(a.data_inicio), "EEEE 'às' HH:mm", { locale: ptBR })}
-                            </span>
+                      <div
+                        key={a.id}
+                        className={cn(
+                          "p-4 space-y-3 transition-colors",
+                          isSelected && "bg-primary/5"
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={() => toggleSelectSession(a.id)}
+                              aria-label={`Selecionar sessão de ${a.pacientes?.nome || "paciente"}`}
+                              className="mt-1 shrink-0"
+                            />
+                            <div className="space-y-0.5 min-w-0">
+                              <span className="text-sm font-semibold text-foreground">
+                                {format(new Date(a.data_inicio), "dd/MM/yyyy")}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground block capitalize">
+                                {format(new Date(a.data_inicio), "EEEE 'às' HH:mm", { locale: ptBR })}
+                              </span>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 shrink-0">
                             <Select
                               value={a.status || "pendente"}
                               onValueChange={(newStatus) => {
@@ -1029,13 +1318,7 @@ function FrequenciaPage() {
                               <SelectTrigger
                                 className={cn(
                                   "h-6 w-[105px] text-[9px] font-bold uppercase cursor-pointer rounded-full px-2 shadow-2xs border",
-                                  a.status === "confirmado" && "border-green-500/40 text-green-700 bg-green-50",
-                                  a.status === "pago" && "border-emerald-500/40 text-emerald-700 bg-emerald-50",
-                                  a.status === "cancelado" && "border-red-500/40 text-red-700 bg-red-50",
-                                  a.status === "realizado" && "border-blue-500/40 text-blue-700 bg-blue-50",
-                                  a.status === "falta" && "border-orange-500/40 text-orange-700 bg-orange-50",
-                                  a.status === "pendente" && "border-yellow-500/40 text-yellow-700 bg-yellow-50",
-                                  a.status === "ferias" && "border-sky-500/40 text-sky-700 bg-sky-50",
+                                  statusOpt?.triggerClass
                                 )}
                               >
                                 <SelectValue>
@@ -1043,13 +1326,7 @@ function FrequenciaPage() {
                                     <span
                                       className={cn(
                                         "w-1.5 h-1.5 rounded-full shrink-0",
-                                        a.status === "confirmado" && "bg-green-500",
-                                        a.status === "pago" && "bg-emerald-500",
-                                        a.status === "cancelado" && "bg-red-500",
-                                        a.status === "realizado" && "bg-blue-500",
-                                        a.status === "falta" && "bg-orange-500",
-                                        a.status === "pendente" && "bg-yellow-500",
-                                        a.status === "ferias" && "bg-sky-500",
+                                        statusOpt?.dotClass
                                       )}
                                     />
                                     {STATUS_LABEL[a.status] || a.status}
@@ -1057,48 +1334,18 @@ function FrequenciaPage() {
                                 </SelectValue>
                               </SelectTrigger>
                               <SelectContent align="end" className="min-w-[125px]">
-                                <SelectItem value="realizado" className="text-xs font-semibold text-blue-700 dark:text-blue-400">
-                                  <span className="flex items-center gap-2">
-                                    <span className="w-2 h-2 rounded-full bg-blue-500" />
-                                    Realizado
-                                  </span>
-                                </SelectItem>
-                                <SelectItem value="confirmado" className="text-xs font-semibold text-green-700 dark:text-green-400">
-                                  <span className="flex items-center gap-2">
-                                    <span className="w-2 h-2 rounded-full bg-green-500" />
-                                    Confirmado
-                                  </span>
-                                </SelectItem>
-                                <SelectItem value="pago" className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                                  <span className="flex items-center gap-2">
-                                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                                    Pago
-                                  </span>
-                                </SelectItem>
-                                <SelectItem value="pendente" className="text-xs font-semibold text-yellow-700 dark:text-yellow-400">
-                                  <span className="flex items-center gap-2">
-                                    <span className="w-2 h-2 rounded-full bg-yellow-500" />
-                                    Pendente
-                                  </span>
-                                </SelectItem>
-                                <SelectItem value="falta" className="text-xs font-semibold text-orange-700 dark:text-orange-400">
-                                  <span className="flex items-center gap-2">
-                                    <span className="w-2 h-2 rounded-full bg-orange-500" />
-                                    Falta
-                                  </span>
-                                </SelectItem>
-                                <SelectItem value="cancelado" className="text-xs font-semibold text-red-700 dark:text-red-400">
-                                  <span className="flex items-center gap-2">
-                                    <span className="w-2 h-2 rounded-full bg-red-500" />
-                                    Cancelado
-                                  </span>
-                                </SelectItem>
-                                <SelectItem value="ferias" className="text-xs font-semibold text-sky-700 dark:text-sky-400">
-                                  <span className="flex items-center gap-2">
-                                    <span className="w-2 h-2 rounded-full bg-sky-500" />
-                                    Férias
-                                  </span>
-                                </SelectItem>
+                                {STATUS_OPTIONS.map((opt) => (
+                                  <SelectItem
+                                    key={opt.value}
+                                    value={opt.value}
+                                    className={cn("text-xs font-semibold", opt.itemClass)}
+                                  >
+                                    <span className="flex items-center gap-2">
+                                      <span className={cn("w-2 h-2 rounded-full", opt.dotClass)} />
+                                      {opt.label}
+                                    </span>
+                                  </SelectItem>
+                                ))}
                               </SelectContent>
                             </Select>
 
@@ -1182,6 +1429,13 @@ function FrequenciaPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
+                        <TableHead className="w-10 pl-4 pr-2">
+                          <Checkbox
+                            checked={allVisibleSelected}
+                            onCheckedChange={toggleSelectAllSessions}
+                            aria-label="Selecionar todas as sessões"
+                          />
+                        </TableHead>
                         <TableHead>Data & Hora</TableHead>
                         <TableHead>Paciente</TableHead>
                         <TableHead>Especialidade</TableHead>
@@ -1194,8 +1448,20 @@ function FrequenciaPage() {
                       {filteredAgendamentos.map((a: any) => {
                         const signed = !!a.data_assinatura || !!a.nome_assinante;
                         const isApoio = a.servicos?.nome?.toLowerCase() === "apoio";
+                        const isSelected = selectedSessionSet.has(a.id);
+                        const statusOpt = STATUS_OPTION_MAP[a.status || "pendente"];
                         return (
-                          <TableRow key={a.id}>
+                          <TableRow
+                            key={a.id}
+                            className={cn(isSelected && "bg-primary/5 hover:bg-primary/10")}
+                          >
+                            <TableCell className="pl-4 pr-2">
+                              <Checkbox
+                                checked={isSelected}
+                                onCheckedChange={() => toggleSelectSession(a.id)}
+                                aria-label={`Selecionar sessão de ${a.pacientes?.nome || "paciente"}`}
+                              />
+                            </TableCell>
                             <TableCell className="font-medium whitespace-nowrap">
                               <div className="font-semibold text-foreground">
                                 {format(new Date(a.data_inicio), "dd/MM/yyyy")}
@@ -1218,13 +1484,7 @@ function FrequenciaPage() {
                                 <SelectTrigger
                                   className={cn(
                                     "h-7 w-[125px] text-[10px] font-bold uppercase cursor-pointer rounded-full px-2.5 transition-all shadow-2xs border",
-                                    a.status === "confirmado" && "border-green-500/40 text-green-700 bg-green-50 hover:bg-green-100/70",
-                                    a.status === "pago" && "border-emerald-500/40 text-emerald-700 bg-emerald-50 hover:bg-emerald-100/70",
-                                    a.status === "cancelado" && "border-red-500/40 text-red-700 bg-red-50 hover:bg-red-100/70",
-                                    a.status === "realizado" && "border-blue-500/40 text-blue-700 bg-blue-50 hover:bg-blue-100/70",
-                                    a.status === "falta" && "border-orange-500/40 text-orange-700 bg-orange-50 hover:bg-orange-100/70",
-                                    a.status === "pendente" && "border-yellow-500/40 text-yellow-700 bg-yellow-50 hover:bg-yellow-100/70",
-                                    a.status === "ferias" && "border-sky-500/40 text-sky-700 bg-sky-50 hover:bg-sky-100/70",
+                                    statusOpt?.triggerClass
                                   )}
                                 >
                                   <SelectValue>
@@ -1232,13 +1492,7 @@ function FrequenciaPage() {
                                       <span
                                         className={cn(
                                           "w-1.5 h-1.5 rounded-full shrink-0",
-                                          a.status === "confirmado" && "bg-green-500",
-                                          a.status === "pago" && "bg-emerald-500",
-                                          a.status === "cancelado" && "bg-red-500",
-                                          a.status === "realizado" && "bg-blue-500",
-                                          a.status === "falta" && "bg-orange-500",
-                                          a.status === "pendente" && "bg-yellow-500",
-                                          a.status === "ferias" && "bg-sky-500",
+                                          statusOpt?.dotClass
                                         )}
                                       />
                                       {STATUS_LABEL[a.status] || a.status}
@@ -1246,48 +1500,18 @@ function FrequenciaPage() {
                                   </SelectValue>
                                 </SelectTrigger>
                                 <SelectContent align="start" className="min-w-[130px]">
-                                  <SelectItem value="realizado" className="text-xs font-semibold text-blue-700 dark:text-blue-400">
-                                    <span className="flex items-center gap-2">
-                                      <span className="w-2 h-2 rounded-full bg-blue-500" />
-                                      Realizado
-                                    </span>
-                                  </SelectItem>
-                                  <SelectItem value="confirmado" className="text-xs font-semibold text-green-700 dark:text-green-400">
-                                    <span className="flex items-center gap-2">
-                                      <span className="w-2 h-2 rounded-full bg-green-500" />
-                                      Confirmado
-                                    </span>
-                                  </SelectItem>
-                                  <SelectItem value="pago" className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                                    <span className="flex items-center gap-2">
-                                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                                      Pago
-                                    </span>
-                                  </SelectItem>
-                                  <SelectItem value="pendente" className="text-xs font-semibold text-yellow-700 dark:text-yellow-400">
-                                    <span className="flex items-center gap-2">
-                                      <span className="w-2 h-2 rounded-full bg-yellow-500" />
-                                      Pendente
-                                    </span>
-                                  </SelectItem>
-                                  <SelectItem value="falta" className="text-xs font-semibold text-orange-700 dark:text-orange-400">
-                                    <span className="flex items-center gap-2">
-                                      <span className="w-2 h-2 rounded-full bg-orange-500" />
-                                      Falta
-                                    </span>
-                                  </SelectItem>
-                                  <SelectItem value="cancelado" className="text-xs font-semibold text-red-700 dark:text-red-400">
-                                    <span className="flex items-center gap-2">
-                                      <span className="w-2 h-2 rounded-full bg-red-500" />
-                                      Cancelado
-                                    </span>
-                                  </SelectItem>
-                                  <SelectItem value="ferias" className="text-xs font-semibold text-sky-700 dark:text-sky-400">
-                                    <span className="flex items-center gap-2">
-                                      <span className="w-2 h-2 rounded-full bg-sky-500" />
-                                      Férias
-                                    </span>
-                                  </SelectItem>
+                                  {STATUS_OPTIONS.map((opt) => (
+                                    <SelectItem
+                                      key={opt.value}
+                                      value={opt.value}
+                                      className={cn("text-xs font-semibold", opt.itemClass)}
+                                    >
+                                      <span className="flex items-center gap-2">
+                                        <span className={cn("w-2 h-2 rounded-full", opt.dotClass)} />
+                                        {opt.label}
+                                      </span>
+                                    </SelectItem>
+                                  ))}
                                 </SelectContent>
                               </Select>
                             </TableCell>
@@ -1341,8 +1565,8 @@ function FrequenciaPage() {
                                 >
                                   <Trash2 className="h-4 w-4" />
                                 </Button>
-                            </div>
-                          </TableCell>
+                              </div>
+                            </TableCell>
                           </TableRow>
                         );
                       })}
@@ -1757,6 +1981,49 @@ function FrequenciaPage() {
               }}
             >
               Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bulk Delete Sessions Confirmation */}
+      <AlertDialog
+        open={bulkDeleteConfirmOpen}
+        onOpenChange={(open) => !isBulkMutating && setBulkDeleteConfirmOpen(open)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Excluir {selectedSessionIds.length}{" "}
+              {selectedSessionIds.length === 1 ? "Sessão" : "Sessões"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Tem certeza que deseja excluir{" "}
+              {selectedSessionIds.length === 1
+                ? "a sessão selecionada"
+                : `as ${selectedSessionIds.length} sessões selecionadas`}
+              ? Esta ação é irreversível e excluirá qualquer registro de faturamento associado.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkDeleteAgendamentosMutation.isPending}>
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={bulkDeleteAgendamentosMutation.isPending}
+              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground gap-1.5"
+              onClick={(e) => {
+                e.preventDefault();
+                bulkDeleteAgendamentosMutation.mutate(selectedSessionIds);
+              }}
+            >
+              {bulkDeleteAgendamentosMutation.isPending && (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              )}
+              Excluir{" "}
+              {selectedSessionIds.length === 1
+                ? "Sessão"
+                : `${selectedSessionIds.length} Sessões`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
