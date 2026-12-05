@@ -2914,7 +2914,6 @@ Fico à disposição para qualquer dúvida!`;
                   <Label>Observações</Label>
                   <Textarea
                     rows={2}
-                    placeholder="Anotações administrativas, lembretes ou detalhes do agendamento (independente do Relatório da Sessão)..."
                     value={form.observacoes}
                     onChange={(e) => setForm({ ...form, observacoes: e.target.value })}
                   />
