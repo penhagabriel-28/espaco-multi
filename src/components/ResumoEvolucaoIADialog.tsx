@@ -44,7 +44,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { cleanSessionMeta } from "@/components/ProntuarioRelatoriosDialog";
+import { parseRelatorioSessao } from "@/lib/pagamentoSessao";
 
 interface ResumoEvolucaoIADialogProps {
   open: boolean;
@@ -169,11 +169,11 @@ export function ResumoEvolucaoIADialog({
         }
       }
 
-      // Filtro apenas com relato
+      // Filtro apenas com relato clínico (independente do campo Observações da Agenda)
       if (apenasComRelato) {
-        const cleanObs = cleanSessionMeta(ag.observacoes);
+        const relatorioTexto = parseRelatorioSessao(ag.observacoes);
         const hasAba = Boolean(ag.plano_aba?.programas?.length);
-        if (!cleanObs && !hasAba && !ag.plano_aba?.observacoes_medica) {
+        if (!relatorioTexto && !hasAba && !ag.plano_aba?.observacoes_medica) {
           return false;
         }
       }
@@ -186,8 +186,8 @@ export function ResumoEvolucaoIADialog({
   const stats = useMemo(() => {
     const total = sessoesFiltradas.length;
     const comRelato = sessoesFiltradas.filter((ag: any) => {
-      const clean = cleanSessionMeta(ag.observacoes);
-      return Boolean(clean || ag.plano_aba?.programas?.length);
+      const relatorioTexto = parseRelatorioSessao(ag.observacoes);
+      return Boolean(relatorioTexto || ag.plano_aba?.programas?.length);
     }).length;
 
     const profSet = new Set<string>();
@@ -237,7 +237,7 @@ export function ResumoEvolucaoIADialog({
         const dataFormatada = ag.data_inicio
           ? format(new Date(ag.data_inicio), "dd/MM/yyyy HH:mm")
           : "Data não informada";
-        const cleanObs = cleanSessionMeta(ag.observacoes);
+        const relatorioTexto = parseRelatorioSessao(ag.observacoes);
         const planoAba = ag.plano_aba as any;
         const programasAba = (planoAba?.programas || []).map((p: any) => ({
           nome: p.nome || p.programa,
@@ -251,7 +251,7 @@ export function ResumoEvolucaoIADialog({
           status: ag.status || "Realizado",
           profissional: ag.profissionais?.nome || "Profissional",
           especialidade: ag.servicos?.nome || "Clínica",
-          relato: cleanObs || "Sem relato descritivo detalhado.",
+          relato: relatorioTexto || "Sem relato descritivo detalhado.",
           programas_aba: programasAba.length > 0 ? programasAba : undefined,
           ajuste_medico: planoAba?.observacoes_medica || undefined,
         };

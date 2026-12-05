@@ -58,8 +58,8 @@ import {
   parseProntuario,
   serializeProntuarioInObs,
   DEFAULT_PLANOS,
-  cleanSessionMeta,
 } from "@/components/ProntuarioRelatoriosDialog";
+import { parseRelatorioSessao } from "@/lib/pagamentoSessao";
 import { ResumoEvolucaoIADialog } from "@/components/ResumoEvolucaoIADialog";
 import { isProfissionalAdmin, cn } from "@/lib/utils";
 import {
@@ -757,9 +757,9 @@ function PacienteDetail() {
                     const profNome = ag.profissionais?.nome || "Profissional";
                     const profCor = ag.profissionais?.cor || "#9333ea";
                     const servNome = ag.servicos?.nome;
-                    const cleanObs = cleanSessionMeta(ag.observacoes);
+                    const relatorioTexto = parseRelatorioSessao(ag.observacoes);
                     const hasAba = Boolean(ag.plano_aba?.programas?.length);
-                    const isReportFilled = Boolean(cleanObs && cleanObs.length > 0);
+                    const isReportFilled = Boolean(relatorioTexto && relatorioTexto.length > 0);
 
                     return (
                       <div key={ag.id} className="p-3.5 space-y-2.5 bg-background hover:bg-muted/20 transition-colors">
@@ -818,15 +818,15 @@ function PacienteDetail() {
                           )}
                         </div>
 
-                        {/* Observações / Resumo */}
+                        {/* Relatório da Sessão / Resumo */}
                         <div className="text-xs">
-                          {cleanObs ? (
+                          {relatorioTexto ? (
                             <p className="line-clamp-2 text-foreground/90 text-xs leading-relaxed whitespace-pre-line bg-muted/20 p-2 rounded border border-border/30">
-                              {cleanObs}
+                              {relatorioTexto}
                             </p>
                           ) : (
                             <span className="text-muted-foreground italic text-[11px] block px-0.5">
-                              Sem observações registradas nesta sessão
+                              Relatório da sessão ainda não preenchido
                             </span>
                           )}
                         </div>
@@ -872,9 +872,9 @@ function PacienteDetail() {
                         const profNome = ag.profissionais?.nome || "Profissional";
                         const profCor = ag.profissionais?.cor || "#9333ea";
                         const servNome = ag.servicos?.nome;
-                        const cleanObs = cleanSessionMeta(ag.observacoes);
+                        const relatorioTexto = parseRelatorioSessao(ag.observacoes);
                         const hasAba = Boolean(ag.plano_aba?.programas?.length);
-                        const isReportFilled = Boolean(cleanObs && cleanObs.length > 0);
+                        const isReportFilled = Boolean(relatorioTexto && relatorioTexto.length > 0);
 
                         return (
                           <TableRow key={ag.id} className="hover:bg-muted/30">
@@ -924,13 +924,13 @@ function PacienteDetail() {
                                     </Badge>
                                   )}
                                 </div>
-                                {cleanObs ? (
+                                {relatorioTexto ? (
                                   <p className="line-clamp-2 text-foreground text-xs leading-relaxed whitespace-pre-line">
-                                    {cleanObs}
+                                    {relatorioTexto}
                                   </p>
                                 ) : (
                                   <span className="text-muted-foreground italic text-[11px]">
-                                    Sem observações registradas nesta sessão
+                                    Relatório da sessão ainda não preenchido
                                   </span>
                                 )}
                               </div>
@@ -1146,8 +1146,8 @@ function PacienteDetail() {
           ) : (
             <div className="divide-y">
               {(ags || []).map((a: any) => {
-                const cleanObs = cleanSessionMeta(a.observacoes);
-                const isReportFilled = Boolean(cleanObs && cleanObs.length > 0);
+                const relatorioTexto = parseRelatorioSessao(a.observacoes);
+                const isReportFilled = Boolean(relatorioTexto && relatorioTexto.length > 0);
                 return (
                   <div key={a.id} className="flex items-center justify-between gap-3 py-3 text-sm flex-wrap sm:flex-nowrap">
                     <div className="flex items-center gap-3 min-w-0">

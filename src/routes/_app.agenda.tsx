@@ -50,6 +50,8 @@ import { cn, isProfissionalAdmin } from "@/lib/utils";
 import {
   parsePagamentoSimples,
   encodePagamentoSimples,
+  parseRelatorioSessao,
+  mergeRelatorioSessao,
   type ItemPagamentoParcial,
 } from "@/lib/pagamentoSessao";
 import { brl } from "@/lib/despesasRecorrentes";
@@ -1141,6 +1143,10 @@ function AgendamentoDialog({
   const [recorrenciaConfirmOpen, setRecorrenciaConfirmOpen] = useState(false);
   const [planoAbaOpen, setPlanoAbaOpen] = useState(false);
   const [sessionReportOpen, setSessionReportOpen] = useState(false);
+  const [relatorioSessao, setRelatorioSessao] = useState(() =>
+    parseRelatorioSessao(editing?.observacoes),
+  );
+  const hasRelatorioSessao = relatorioSessao.trim().length > 0;
   const [apoioFrequencia, setApoioFrequencia] = useState<string>('2x');
   const [apoioValorPersonalizado, setApoioValorPersonalizado] = useState<string>('');
 
@@ -1684,7 +1690,8 @@ Fico à disposição para qualquer dúvida!`;
         combinedMeio,
         isParcial ? pagamentosParciais : undefined,
         isParcial,
-        specialtyUpper !== "AP" ? tipoAgendamento : undefined
+        specialtyUpper !== "AP" ? tipoAgendamento : undefined,
+        relatorioSessao,
       );
 
       const statusToSave = isParcial ? "confirmado" : form.status;
@@ -1734,7 +1741,7 @@ Fico à disposição para qualquer dúvida!`;
         if (updateAllFuture) {
           const { data: futureAgs, error: fetchError } = await supabase
             .from("agendamentos")
-            .select("id, data_inicio, data_fim")
+            .select("id, data_inicio, data_fim, observacoes")
             .eq("recorrencia_grupo", editing.recorrencia_grupo)
             .gte("data_inicio", editing.data_inicio);
 
@@ -1749,6 +1756,10 @@ Fico à disposição para qualquer dúvida!`;
               new Date(occ.data_inicio).getTime() + startDiff,
             ).toISOString();
             const occEnd = new Date(new Date(occ.data_fim).getTime() + endDiff).toISOString();
+            const occObservacoes = mergeRelatorioSessao(
+              finalObservacoes,
+              parseRelatorioSessao(occ.observacoes),
+            );
             const { error } = await supabase
               .from("agendamentos")
               .update({
@@ -1760,7 +1771,7 @@ Fico à disposição para qualquer dúvida!`;
                 status: statusToSave,
                 sala_id: form.sala_id || null,
                 recorrencia: form.recorrencia,
-                observacoes: finalObservacoes,
+                observacoes: occObservacoes,
                 plano_aba: form.plano_aba,
                 motivo_cancelamento: motivoCancelamentoSynced,
               })
@@ -1914,6 +1925,7 @@ Fico à disposição para qualquer dúvida!`;
     }
     onCancel({
       ...editing,
+      observacoes: mergeRelatorioSessao(editing.observacoes, relatorioSessao),
       _draftMotivo: form.observacoes !== initialObservacoes ? form.observacoes : undefined,
     });
   };
@@ -2902,6 +2914,7 @@ Fico à disposição para qualquer dúvida!`;
                   <Label>Observações</Label>
                   <Textarea
                     rows={2}
+                    placeholder="Anotações administrativas, lembretes ou detalhes do agendamento (independente do Relatório da Sessão)..."
                     value={form.observacoes}
                     onChange={(e) => setForm({ ...form, observacoes: e.target.value })}
                   />
@@ -2963,10 +2976,31 @@ Fico à disposição para qualquer dúvida!`;
                       <Button
                         type="button"
                         variant="outline"
-                        className="gap-1.5 text-purple-700 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/30 border-purple-300 font-medium"
+                        className={cn(
+                          "gap-1.5 font-medium transition-colors",
+                          hasRelatorioSessao
+                            ? "border-emerald-500/50 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100/80 dark:bg-emerald-950/30 dark:text-emerald-300"
+                            : "text-purple-700 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/30 border-purple-300",
+                        )}
                         onClick={() => setSessionReportOpen(true)}
                       >
-                        <FileText className="h-4 w-4 text-purple-600" /> Relatório da Sessão
+                        <FileText
+                          className={cn(
+                            "h-4 w-4",
+                            hasRelatorioSessao ? "text-emerald-600" : "text-purple-600",
+                          )}
+                        />
+                        <span>
+                          {hasRelatorioSessao
+                            ? "Relatório da Sessão (Preenchido)"
+                            : "Relatório da Sessão"}
+                        </span>
+                        {hasRelatorioSessao && (
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-emerald-500"
+                            title="Relatório clínico preenchido nesta sessão"
+                          />
+                        )}
                       </Button>
                     )}
                   </div>
@@ -3004,7 +3038,8 @@ Fico à disposição para qualquer dúvida!`;
             onOpenChange={setSessionReportOpen}
             session={{
               ...editing,
-              observacoes: form.observacoes,
+              status: form.status,
+              relatorio_sessao: relatorioSessao,
               servicos: (Array.isArray(servicos) ? servicos.find((s: any) => s.id === form.servico_id) : null) || editing?.servicos,
               profissionais: (Array.isArray(profissionais) ? profissionais.find((p: any) => p.id === form.profissional_id) : null) || editing?.profissionais,
               pacientes: selectedPaciente || editing?.pacientes,
@@ -3012,13 +3047,20 @@ Fico à disposição para qualquer dúvida!`;
             }}
             pacienteNome={selectedPaciente ? selectedPaciente.nome : editing?.pacientes?.nome || ""}
             paciente={selectedPaciente || editing?.pacientes}
-            onSessionUpdated={(newNote?: string) => {
-              if (typeof newNote === "string") {
-                setForm((prev) => ({ ...prev, observacoes: newNote }));
+            onSessionUpdated={(updated) => {
+              if (updated) {
+                setRelatorioSessao(updated.relatorio);
+                setForm((prev) => ({
+                  ...prev,
+                  status: updated.status,
+                }));
               }
+              qc.invalidateQueries({ queryKey: ["ags"] });
               qc.invalidateQueries({ queryKey: ["agendamentos"] });
               qc.invalidateQueries({ queryKey: ["paciente-ags"] });
-              onSaved();
+              qc.invalidateQueries({ queryKey: ["patient-ags-dialog"] });
+              qc.invalidateQueries({ queryKey: ["freq-agendamentos"] });
+              qc.invalidateQueries({ queryKey: ["faturas"] });
             }}
           />
         )}

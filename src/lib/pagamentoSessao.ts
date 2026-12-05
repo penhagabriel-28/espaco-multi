@@ -40,6 +40,36 @@ export interface InfoPagamentoSimples {
   cleanObservacoes: string;
 }
 
+const RELATORIO_SESSAO_TAG_REGEX = /<!--RELATORIO_SESSAO:([\s\S]*?)-->/i;
+const RELATORIO_SESSAO_STRIP_REGEX = /\n?<!--RELATORIO_SESSAO:[\s\S]*?-->/gi;
+
+export function parseRelatorioSessao(raw?: string | null): string {
+  if (!raw) return "";
+  const match = raw.match(RELATORIO_SESSAO_TAG_REGEX);
+  if (!match) return "";
+  try {
+    return decodeURIComponent(match[1]).trim();
+  } catch {
+    return match[1].trim();
+  }
+}
+
+export function stripRelatorioSessaoTag(raw?: string | null): string {
+  if (!raw) return "";
+  return raw.replace(RELATORIO_SESSAO_STRIP_REGEX, "").trim();
+}
+
+export function mergeRelatorioSessao(
+  rawObs: string | null | undefined,
+  reportText: string
+): string {
+  const base = stripRelatorioSessaoTag(rawObs);
+  const cleanReport = (reportText || "").trim();
+  if (!cleanReport) return base;
+  const tag = `<!--RELATORIO_SESSAO:${encodeURIComponent(cleanReport)}-->`;
+  return base ? `${base}\n${tag}` : tag;
+}
+
 function parseDataBR(str?: string): string {
   if (!str) return new Date().toISOString().slice(0, 10);
   const s = str.trim();
@@ -70,7 +100,7 @@ export function parsePagamentoSimples(raw?: string | null): InfoPagamentoSimples
     return { meio: "Pix", pagamentoParcial: "", pagamentos: [], isParcial: false, cleanObservacoes: "" };
   }
 
-  let text = raw;
+  let text = raw.replace(RELATORIO_SESSAO_STRIP_REGEX, "");
 
   // Meio registrado
   let meio = "Pix";
@@ -191,10 +221,12 @@ export function encodePagamentoSimples(
   meio: string,
   pagamentos?: ItemPagamentoParcial[] | string,
   isParcial?: boolean,
-  tipoAgendamento?: string
+  tipoAgendamento?: string,
+  relatorioSessao?: string
 ): string {
   // Limpar texto de tags existentes para evitar duplicidade, mantendo anotações manuais de pagamento
   const clean = (cleanObservacoes || "")
+    .replace(RELATORIO_SESSAO_STRIP_REGEX, "")
     .replace(/^\[Tipo:\s*(Anamnese|Sessão Padrão)\]\n?/gi, "")
     .replace(/\[StatusPagamento:\s*(quitado|parcial|pendente)\]\n?/gi, "")
     .replace(/\[Meio:\s*[^\]]+\]\n?/gi, "")
@@ -233,6 +265,11 @@ export function encodePagamentoSimples(
 
   if (clean) {
     parts.push(clean);
+  }
+
+  const cleanRelatorio = (relatorioSessao || "").trim();
+  if (cleanRelatorio) {
+    parts.push(`<!--RELATORIO_SESSAO:${encodeURIComponent(cleanRelatorio)}-->`);
   }
 
   return parts.join("\n");

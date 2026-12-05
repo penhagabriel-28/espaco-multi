@@ -62,7 +62,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { parsePagamentoSessao } from "@/lib/pagamentoSessao";
+import {
+  parsePagamentoSessao,
+  parseRelatorioSessao,
+  mergeRelatorioSessao,
+  stripRelatorioSessaoTag,
+} from "@/lib/pagamentoSessao";
 import { brl } from "@/lib/despesasRecorrentes";
 
 export const STATUS_LABEL: Record<string, string> = {
@@ -171,7 +176,7 @@ export const serializeProntuarioInObs = (
 
 export function cleanSessionMeta(raw?: string | null): string {
   if (!raw) return "";
-  let text = raw
+  let text = stripRelatorioSessaoTag(raw)
     .replace(/\[Tipo:\s*[^\]]+\]/gi, "")
     .replace(/\[Meio:\s*[^\]]+\]/gi, "")
     .replace(/\[Pagamentos:\s*\[[\s\S]*?\]\]/gi, "")
@@ -204,11 +209,10 @@ export function mergeSessionMeta(oldRaw: string | null | undefined, newText: str
     const meio = oldRaw.match(/\[Meio:[^\]]+\]/i);
     if (meio) meta.push(meio[0]);
   }
-  const clean = newText.trim();
-  if (meta.length > 0) {
-    return `${meta.join("\n")}\n${clean}`.trim();
-  }
-  return clean;
+  const clean = stripRelatorioSessaoTag(newText);
+  const existingRelatorio = parseRelatorioSessao(oldRaw);
+  const base = meta.length > 0 ? `${meta.join("\n")}\n${clean}`.trim() : clean;
+  return mergeRelatorioSessao(base, existingRelatorio);
 }
 
 export interface ProntuarioRelatoriosDialogProps {
@@ -300,8 +304,6 @@ export function ProntuarioRelatoriosDialog({
 
   // Selected session for detailed report modal
   const [selectedSession, setSelectedSession] = useState<any | null>(null);
-  const [sessionNoteEdit, setSessionNoteEdit] = useState("");
-  const [isSavingSessionNote, setIsSavingSessionNote] = useState(false);
   const [resumoIaOpen, setResumoIaOpen] = useState(false);
 
   // Sync when tab or patient changes
@@ -367,27 +369,6 @@ export function ProntuarioRelatoriosDialog({
       onProntuarioUpdated?.();
     } catch (err: any) {
       toast.error("Erro ao salvar plano: " + err.message);
-    }
-  };
-
-  // Save Session Note / Adjustment
-  const handleSaveSessionAdjustment = async () => {
-    if (!selectedSession?.id) return;
-    setIsSavingSessionNote(true);
-    try {
-      const { error } = await supabase
-        .from("agendamentos")
-        .update({ observacoes: sessionNoteEdit })
-        .eq("id", selectedSession.id);
-
-      if (error) throw error;
-      toast.success("Ajuste da sessão atualizado com sucesso!");
-      setSelectedSession((prev: any) => ({ ...prev, observacoes: sessionNoteEdit }));
-      onProntuarioUpdated?.();
-    } catch (err: any) {
-      toast.error("Erro ao salvar ajuste da sessão: " + err.message);
-    } finally {
-      setIsSavingSessionNote(false);
     }
   };
 
@@ -832,9 +813,9 @@ export function ProntuarioRelatoriosDialog({
 
                       const planoAba = ag.plano_aba as any;
                       const hasAba = !!planoAba?.programas?.length;
-                      const cleanObs = cleanSessionMeta(ag.observacoes);
-                      const isReportFilled = Boolean(cleanObs && cleanObs.length > 0);
-                      const ajusteTexto = cleanObs || planoAba?.observacoes_medica || "";
+                      const relatorioTexto = parseRelatorioSessao(ag.observacoes);
+                      const isReportFilled = Boolean(relatorioTexto && relatorioTexto.length > 0);
+                      const ajusteTexto = relatorioTexto || planoAba?.observacoes_medica || "";
 
                       return (
                         <div key={ag.id} className="p-3.5 space-y-2.5 bg-background hover:bg-muted/20 transition-colors">
@@ -928,7 +909,7 @@ export function ProntuarioRelatoriosDialog({
                             )}
                           </div>
 
-                          {/* Observações / Resumo */}
+                          {/* Relatório da Sessão / Resumo */}
                           <div className="text-xs">
                             {ajusteTexto ? (
                               <p className="line-clamp-2 text-foreground/90 text-xs leading-relaxed whitespace-pre-line bg-muted/20 p-2 rounded border border-border/30">
@@ -936,7 +917,7 @@ export function ProntuarioRelatoriosDialog({
                               </p>
                             ) : (
                               <span className="text-muted-foreground italic text-[11px] block px-0.5">
-                                Sem observações registradas nesta sessão
+                                Relatório da sessão ainda não preenchido
                               </span>
                             )}
                           </div>
@@ -946,10 +927,7 @@ export function ProntuarioRelatoriosDialog({
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={() => {
-                              setSelectedSession(ag);
-                              setSessionNoteEdit(ag.observacoes || "");
-                            }}
+                            onClick={() => setSelectedSession(ag)}
                             className="w-full h-9 text-xs gap-2 border-purple-300 text-purple-700 bg-purple-50 hover:bg-purple-100 hover:text-purple-800 dark:border-purple-800 dark:bg-purple-950/50 dark:text-purple-300 font-semibold shadow-xs transition-all active:scale-[0.99]"
                           >
                             <FileText className="h-4 w-4 text-purple-600 dark:text-purple-400" />
@@ -982,9 +960,9 @@ export function ProntuarioRelatoriosDialog({
 
                           const planoAba = ag.plano_aba as any;
                           const hasAba = !!planoAba?.programas?.length;
-                          const cleanObs = cleanSessionMeta(ag.observacoes);
-                          const isReportFilled = Boolean(cleanObs && cleanObs.length > 0);
-                          const ajusteTexto = cleanObs || planoAba?.observacoes_medica || "";
+                          const relatorioTexto = parseRelatorioSessao(ag.observacoes);
+                          const isReportFilled = Boolean(relatorioTexto && relatorioTexto.length > 0);
+                          const ajusteTexto = relatorioTexto || planoAba?.observacoes_medica || "";
 
                           return (
                             <TableRow key={ag.id} className="hover:bg-muted/40 transition-colors">
@@ -1068,7 +1046,7 @@ export function ProntuarioRelatoriosDialog({
                                     </p>
                                   ) : (
                                     <span className="text-muted-foreground italic text-[11px]">
-                                      Sem observações registradas nesta sessão
+                                      Relatório da sessão ainda não preenchido
                                     </span>
                                   )}
                                 </div>
@@ -1080,10 +1058,7 @@ export function ProntuarioRelatoriosDialog({
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  onClick={() => {
-                                    setSelectedSession(ag);
-                                    setSessionNoteEdit(ag.observacoes || "");
-                                  }}
+                                  onClick={() => setSelectedSession(ag)}
                                   className="h-8 text-xs px-3 gap-1.5 border-purple-200 text-purple-700 bg-purple-50 hover:bg-purple-100 hover:text-purple-800 dark:border-purple-800 dark:bg-purple-950/40 dark:text-purple-300 font-medium shadow-sm transition-all"
                                 >
                                   <FileText className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
@@ -1113,7 +1088,18 @@ export function ProntuarioRelatoriosDialog({
           paciente={paciente}
           responsaveis={responsaveis}
           enderecoPaciente={enderecoPaciente}
-          onSessionUpdated={() => {
+          onSessionUpdated={(updated) => {
+            if (updated) {
+              setSelectedSession((prev: any) =>
+                prev
+                  ? {
+                      ...prev,
+                      observacoes: updated.observacoes,
+                      status: updated.status === "pago_parcial" ? "confirmado" : updated.status,
+                    }
+                  : prev
+              );
+            }
             onProntuarioUpdated?.();
           }}
         />
@@ -1656,7 +1642,11 @@ export interface DetalhesSessaoDialogProps {
   enderecoPaciente?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSessionUpdated?: (newNote?: string) => void;
+  onSessionUpdated?: (updated?: {
+    observacoes: string;
+    relatorio: string;
+    status: string;
+  }) => void;
 }
 
 export function DetalhesSessaoDialog({
@@ -1691,14 +1681,17 @@ export function DetalhesSessaoDialog({
 
   useEffect(() => {
     if (!session) return;
-    const cleaned = cleanSessionMeta(session.observacoes);
-    setSessionNoteEdit(cleaned || "");
+    const relatorio =
+      typeof session.relatorio_sessao === "string"
+        ? session.relatorio_sessao
+        : parseRelatorioSessao(session.observacoes);
+    setSessionNoteEdit(relatorio || "");
     const { info: pagInfo, statusPagamentoTag } = parsePagamentoSessao(session.observacoes, undefined, session.data_inicio);
     const effectiveStatus = (statusPagamentoTag === "parcial" || (session.status !== "pago" && pagInfo.isParcial))
       ? "pago_parcial"
       : (session.status || "pendente");
     setSessionStatusEdit(effectiveStatus);
-  }, [session?.id, session?.observacoes, session?.status]);
+  }, [session?.id, session?.observacoes, session?.relatorio_sessao, session?.status]);
 
   const handleCopyReport = async () => {
     if (!sessionNoteEdit) {
@@ -1708,7 +1701,7 @@ export function DetalhesSessaoDialog({
     try {
       await navigator.clipboard.writeText(sessionNoteEdit);
       setCopied(true);
-      toast.success("Observações copiadas para a área de transferência!");
+      toast.success("Relatório da sessão copiado para a área de transferência!");
       setTimeout(() => setCopied(false), 2000);
     } catch {
       toast.error("Erro ao copiar texto");
@@ -1759,7 +1752,17 @@ export function DetalhesSessaoDialog({
     if (!session?.id) return;
     setIsSavingSessionNote(true);
     try {
-      const fullNote = mergeSessionMeta(session.observacoes, sessionNoteEdit);
+      const { data: latestRow } = await supabase
+        .from("agendamentos")
+        .select("observacoes")
+        .eq("id", session.id)
+        .maybeSingle();
+
+      const baseObs =
+        typeof latestRow?.observacoes === "string"
+          ? latestRow.observacoes
+          : session.observacoes;
+      const fullNote = mergeRelatorioSessao(baseObs, sessionNoteEdit);
       const statusToSave = sessionStatusEdit === "pago_parcial" ? "confirmado" : sessionStatusEdit;
       const { error } = await supabase
         .from("agendamentos")
@@ -1771,7 +1774,11 @@ export function DetalhesSessaoDialog({
 
       if (error) throw error;
       toast.success("Relatório da sessão salvo com sucesso!");
-      onSessionUpdated?.(fullNote);
+      onSessionUpdated?.({
+        observacoes: fullNote,
+        relatorio: sessionNoteEdit.trim(),
+        status: sessionStatusEdit,
+      });
       onOpenChange(false);
     } catch (err: any) {
       toast.error("Erro ao salvar relatório da sessão: " + err.message);
@@ -1908,26 +1915,34 @@ export function DetalhesSessaoDialog({
             </div>
           </div>
 
-          {/* Campo Simples de Observação */}
+          {/* Campo Exclusivo do Relatório da Sessão (desvinculado de Observações da Agenda) */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Label className="text-xs font-semibold text-foreground">
-                Observações / Relato da Sessão
+                Relato / Evolução Clínica da Sessão
               </Label>
-              <span className="text-[11px] text-muted-foreground">
-                Campo livre de relato da sessão
-              </span>
+              <Badge
+                variant="outline"
+                className="text-[10px] font-medium text-purple-700 dark:text-purple-300 border-purple-300/70 bg-purple-50/70 dark:bg-purple-950/30"
+              >
+                Independente do campo Observações
+              </Badge>
             </div>
             <Textarea
               value={sessionNoteEdit}
               onChange={(e) => setSessionNoteEdit(e.target.value)}
               rows={10}
               className="text-xs sm:text-sm leading-relaxed p-3 sm:p-3.5 rounded-lg border bg-background text-foreground resize-y min-h-[180px] sm:min-h-[220px] focus-visible:ring-purple-500"
-              placeholder="Digite o relato da sessão..."
+              placeholder="Descreva a evolução clínica, objetivos trabalhados, resposta do paciente e condutas desta sessão..."
             />
-            <p className="text-[11px] text-muted-foreground italic">
-              Descreva os acontecimentos da sessão, comportamento do paciente, tarefas trabalhadas e intercorrências.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              <span className="italic">
+                Descreva os acontecimentos da sessão, comportamento do paciente, tarefas trabalhadas e intercorrências.
+              </span>
+              <span className="tabular-nums font-medium shrink-0">
+                {sessionNoteEdit.trim().length} caracteres
+              </span>
+            </div>
           </div>
         </div>
 
