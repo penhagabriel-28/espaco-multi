@@ -1118,6 +1118,9 @@ function AgendamentoDialog({
       : [{ data: defaultDateStr, forma: "Pix", valor: "" }];
 
   const [pagamentosParciais, setPagamentosParciais] = useState<ItemPagamentoParcial[]>(initialPagamentosParciais);
+  const [showSplitInPago, setShowSplitInPago] = useState<boolean>(
+    initialStatus === "pago" && initialPagamentosList.length > 1,
+  );
 
   const initialObservacoes =
     initialParsedCleanObs ||
@@ -1557,6 +1560,24 @@ Fico à disposição para qualquer dúvida!`;
     return 0;
   }, [specialtyUpper, currentPricing, tipoAgendamento]);
 
+  const parseValorBR = (val?: number | string | null): number => {
+    if (val == null) return 0;
+    const raw = String(val).trim();
+    if (!raw) return 0;
+    const normalized = raw.includes(",")
+      ? raw.replace(/\./g, "").replace(",", ".")
+      : raw;
+    const num = Number(normalized);
+    return Number.isFinite(num) ? num : 0;
+  };
+
+  const totalPagoParcial = useMemo(
+    () => pagamentosParciais.reduce((acc, p) => acc + parseValorBR(p.valor), 0),
+    [pagamentosParciais],
+  );
+  const saldoRestanteParcial = Math.max(0, valorEsperado - totalPagoParcial);
+  const isParcialQuitado = valorEsperado > 0 && totalPagoParcial + 0.009 >= valorEsperado;
+
 
 
   const handleDateChange = (dateVal: string) => {
@@ -1680,21 +1701,12 @@ Fico à disposição para qualquer dúvida!`;
         qc.invalidateQueries({ queryKey: ["serv-min"] });
       }
 
-      const isParcial = form.status === "pago_parcial";
-      const combinedMeio = isParcial
-        ? (pagamentosParciais.length > 0 ? Array.from(new Set(pagamentosParciais.map((p) => p.forma))).join(" + ") : "Pix")
-        : (form.meio_pagamento || "Pix");
-
-      const finalObservacoes = encodePagamentoSimples(
-        form.observacoes,
-        combinedMeio,
-        isParcial ? pagamentosParciais : undefined,
-        isParcial,
-        specialtyUpper !== "AP" ? tipoAgendamento : undefined,
-        relatorioSessao,
-      );
-
-      const statusToSave = isParcial ? "confirmado" : form.status;
+      const usingSplitPayments =
+        form.status === "pago_parcial" || (form.status === "pago" && showSplitInPago);
+      const activePagamentos = usingSplitPayments
+        ? pagamentosParciais.filter((p) => parseValorBR(p.valor) > 0 || Boolean(p.data))
+        : [];
+      const totalPagoNow = activePagamentos.reduce((acc, p) => acc + parseValorBR(p.valor), 0);
 
       // Calculate valor for sync
       let valor = 0;
@@ -1704,6 +1716,25 @@ Fico à disposição para qualquer dúvida!`;
             ? Number(currentPricing.valor_sessao ?? 0)
             : Number(currentPricing.valor_avaliacao ?? currentPricing.valor_sessao ?? 0);
       }
+
+      const autoQuitado =
+        form.status === "pago_parcial" && valor > 0 && totalPagoNow + 0.009 >= valor;
+      const isParcial = form.status === "pago_parcial" && !autoQuitado;
+      const combinedMeio =
+        usingSplitPayments && activePagamentos.length > 0
+          ? Array.from(new Set(activePagamentos.map((p) => p.forma))).join(" + ")
+          : form.meio_pagamento || "Pix";
+
+      const finalObservacoes = encodePagamentoSimples(
+        form.observacoes,
+        combinedMeio,
+        usingSplitPayments && activePagamentos.length > 0 ? activePagamentos : undefined,
+        isParcial,
+        specialtyUpper !== "AP" ? tipoAgendamento : undefined,
+        relatorioSessao,
+      );
+
+      const statusToSave = isParcial ? "confirmado" : autoQuitado ? "pago" : form.status;
 
       if (editing) {
         const hasOtherFieldsChanged =
@@ -2714,6 +2745,9 @@ Fico à disposição para qualquer dúvida!`;
                             triggerCancelModal();
                             return;
                           }
+                          if (v === "pago" && form.status === "pago_parcial" && pagamentosParciais.length > 1) {
+                            setShowSplitInPago(true);
+                          }
                           setForm((prev) => ({ ...prev, status: v as any }));
                         }}
                       >
@@ -2743,27 +2777,65 @@ Fico à disposição para qualquer dúvida!`;
                     </div>
                   </div>
 
-                  {/* Campo de Forma de Pagamento quando status for Pago */}
-                  {(form.status === "pago" || (form.status === "falta" && pacientePagouFalta === "sim")) && (
-                    <div className="space-y-1.5 animate-in fade-in duration-200 max-w-[220px]">
+                  {/* Campo de Forma de Pagamento quando status for Pago (pagamento único) ou Falta paga */}
+                  {((form.status === "pago" && !showSplitInPago) || (form.status === "falta" && pacientePagouFalta === "sim")) && (
+                    <div className="space-y-1.5 animate-in fade-in duration-200">
                       <Label className="text-xs font-medium">Forma de Pagamento</Label>
-                      <Select
-                        value={form.meio_pagamento}
-                        onValueChange={(v) => setForm({ ...form, meio_pagamento: v })}
-                      >
-                        <SelectTrigger className="h-9 text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="Pix">Pix</SelectItem>
-                          <SelectItem value="Espécie">Espécie</SelectItem>
-                          <SelectItem value="Pix + Espécie">Pix + Espécie</SelectItem>
-                          <SelectItem value="Débito">Débito</SelectItem>
-                          <SelectItem value="Crédito">Crédito</SelectItem>
-                          <SelectItem value="Boleto">Boleto</SelectItem>
-                          <SelectItem value="Transferência">Transferência</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Select
+                          value={form.meio_pagamento}
+                          onValueChange={(v) => setForm({ ...form, meio_pagamento: v })}
+                        >
+                          <SelectTrigger className="h-9 text-xs w-[220px]">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="Pix">Pix</SelectItem>
+                            <SelectItem value="Espécie">Espécie</SelectItem>
+                            <SelectItem value="Pix + Espécie">Pix + Espécie</SelectItem>
+                            <SelectItem value="Débito">Débito</SelectItem>
+                            <SelectItem value="Crédito">Crédito</SelectItem>
+                            <SelectItem value="Boleto">Boleto</SelectItem>
+                            <SelectItem value="Transferência">Transferência</SelectItem>
+                          </SelectContent>
+                        </Select>
+
+                        {form.status === "pago" && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-9 text-xs gap-1.5 text-primary cursor-pointer"
+                            onClick={() => {
+                              const defaultDate = form.data_inicio
+                                ? form.data_inicio.slice(0, 10)
+                                : new Date().toISOString().slice(0, 10);
+                              if (pagamentosParciais.length < 2) {
+                                const half =
+                                  valorEsperado > 0
+                                    ? (valorEsperado / 2).toFixed(2).replace(".", ",")
+                                    : "";
+                                setPagamentosParciais([
+                                  {
+                                    data: defaultDate,
+                                    forma: form.meio_pagamento === "Espécie" ? "Espécie" : "Pix",
+                                    valor: half,
+                                  },
+                                  {
+                                    data: defaultDate,
+                                    forma: form.meio_pagamento === "Espécie" ? "Pix" : "Espécie",
+                                    valor: half,
+                                  },
+                                ]);
+                              }
+                              setShowSplitInPago(true);
+                            }}
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Dividir pagamento
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -2788,8 +2860,8 @@ Fico à disposição para qualquer dúvida!`;
                     </div>
                   )}
 
-                  {/* Quando for selecionado o status "Pago Parcial": Data Pagamento - Valor - Forma de pagamento e botão Novo Pagamento */}
-                  {form.status === "pago_parcial" && (
+                  {/* Pagamentos parcelados/divididos: Pago Parcial ou Pago com múltiplas parcelas */}
+                  {(form.status === "pago_parcial" || (form.status === "pago" && showSplitInPago)) && (
                     <div className="space-y-2 pt-1 animate-in fade-in duration-200">
                       {/* Cabeçalhos das colunas */}
                       <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground pb-0.5 overflow-x-auto">
@@ -2859,7 +2931,11 @@ Fico à disposição para qualquer dúvida!`;
                                 size="icon"
                                 className="h-9 w-9 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
                                 onClick={() => {
-                                  setPagamentosParciais(pagamentosParciais.filter((_, i) => i !== index));
+                                  const nextList = pagamentosParciais.filter((_, i) => i !== index);
+                                  setPagamentosParciais(nextList);
+                                  if (form.status === "pago" && nextList.length <= 1) {
+                                    setShowSplitInPago(false);
+                                  }
                                 }}
                                 title="Remover pagamento"
                               >
@@ -2870,8 +2946,8 @@ Fico à disposição para qualquer dúvida!`;
                         ))}
                       </div>
 
-                      {/* Botão Novo Pagamento abaixo da linha */}
-                      <div className="pt-0.5">
+                      {/* Linha única: botão Novo Pagamento à esquerda e resumo Pago/Restante no espaço à direita */}
+                      <div className="pt-0.5 flex items-center justify-between gap-2 flex-wrap">
                         <Button
                           type="button"
                           variant="outline"
@@ -2880,12 +2956,28 @@ Fico à disposição para qualquer dúvida!`;
                           onClick={() => {
                             const defaultDate = form.data_inicio ? form.data_inicio.slice(0, 10) : new Date().toISOString().slice(0, 10);
                             const nextForma = pagamentosParciais.some((p) => p.forma === "Pix") ? "Espécie" : "Pix";
-                            setPagamentosParciais([...pagamentosParciais, { data: defaultDate, forma: nextForma, valor: "" }]);
+                            const suggestedVal =
+                              saldoRestanteParcial > 0
+                                ? saldoRestanteParcial.toFixed(2).replace(".", ",")
+                                : "";
+                            setPagamentosParciais([...pagamentosParciais, { data: defaultDate, forma: nextForma, valor: suggestedVal }]);
                           }}
                         >
                           <Plus className="h-3.5 w-3.5" />
                           Novo Pagamento
                         </Button>
+
+                        {valorEsperado > 0 && (
+                          isParcialQuitado ? (
+                            <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 tabular-nums">
+                              Pago: {brl(totalPagoParcial)} • Quitado
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 tabular-nums">
+                              Pago: {brl(totalPagoParcial)} • Resta: {brl(saldoRestanteParcial)}
+                            </span>
+                          )
+                        )}
                       </div>
                     </div>
                   )}

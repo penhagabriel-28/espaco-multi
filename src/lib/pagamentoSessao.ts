@@ -246,20 +246,24 @@ export function encodePagamentoSimples(
 
   if (isParcial) {
     parts.push(`[StatusPagamento: parcial]`);
+  } else if (Array.isArray(pagamentos) && pagamentos.length > 0) {
+    parts.push(`[StatusPagamento: quitado]`);
   }
 
   if (Array.isArray(pagamentos) && pagamentos.length > 0) {
     parts.push(`[Pagamentos: ${JSON.stringify(pagamentos)}]`);
-    const desc = pagamentos
-      .map((p) => {
-        const valStr = p.valor ? `R$ ${p.valor}` : "";
-        const dataStr = p.data ? p.data.split("-").slice(1).reverse().join("/") : "";
-        const extra = [valStr, dataStr].filter(Boolean).join(" - ");
-        return extra ? `${p.forma} (${extra})` : p.forma;
-      })
-      .join(" | ");
-    parts.push(`[PagamentoParcial: ${desc}]`);
-  } else if (typeof pagamentos === "string" && pagamentos.trim()) {
+    if (isParcial) {
+      const desc = pagamentos
+        .map((p) => {
+          const valStr = p.valor ? `R$ ${p.valor}` : "";
+          const dataStr = p.data ? p.data.split("-").slice(1).reverse().join("/") : "";
+          const extra = [valStr, dataStr].filter(Boolean).join(" - ");
+          return extra ? `${p.forma} (${extra})` : p.forma;
+        })
+        .join(" | ");
+      parts.push(`[PagamentoParcial: ${desc}]`);
+    }
+  } else if (typeof pagamentos === "string" && pagamentos.trim() && isParcial) {
     parts.push(`[PagamentoParcial: ${pagamentos.trim()}]`);
   }
 
@@ -280,7 +284,9 @@ export function parsePagamentoSessao(raw?: string | null, _valorPadrao?: number,
   const parsed = parsePagamentoSimples(raw);
   const isParcial = parsed.isParcial || Boolean(parsed.pagamentoParcial);
   const totalPago = parsed.pagamentos.reduce((acc, p) => {
-    const val = Number(String(p.valor || "").replace(",", ".")) || 0;
+    const rawVal = String(p.valor || "").trim();
+    const norm = rawVal.includes(",") ? rawVal.replace(/\./g, "").replace(",", ".") : rawVal;
+    const val = Number(norm) || 0;
     return acc + val;
   }, 0);
   const info: InfoPagamentoSessao = {
