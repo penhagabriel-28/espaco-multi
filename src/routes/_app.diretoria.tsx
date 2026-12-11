@@ -90,7 +90,8 @@ import {
 } from "@/components/ui/tooltip";
 import { ComprovantesPagamentoDialog } from "@/components/ComprovantesPagamentoDialog";
 import { WhatsAppCobrancaDialog } from "@/components/WhatsAppCobrancaDialog";
-import { ReceitaRecebidaReportDialog } from "@/components/ReceitaRecebidaReportDialog";
+import { ReceitaRecebidaReportDialog, type ReceitaRecebidaItem } from "@/components/ReceitaRecebidaReportDialog";
+import { parsePagamentoSimples } from "@/lib/pagamentoSessao";
 
 
 function parseDateFromDescription(desc: string): number | null {
@@ -1417,7 +1418,7 @@ function DiretoriaPageContent() {
       const promises = chunks.map(async (chunk) => {
         const { data, error } = await supabase
           .from("agendamentos")
-          .select("id, profissional_id, status, data_inicio")
+          .select("id, profissional_id, status, data_inicio, observacoes")
           .in("id", chunk);
         if (error) throw error;
         return data || [];
@@ -1445,6 +1446,16 @@ function DiretoriaPageContent() {
     (linkedAgendamentos || []).forEach((ag: any) => {
       if (ag.id && ag.status) {
         map.set(ag.id, ag.status);
+      }
+    });
+    return map;
+  }, [linkedAgendamentos]);
+
+  const agendamentoObsMap = useMemo(() => {
+    const map = new Map<string, string>();
+    (linkedAgendamentos || []).forEach((ag: any) => {
+      if (ag.id && ag.observacoes) {
+        map.set(ag.id, ag.observacoes);
       }
     });
     return map;
@@ -3569,21 +3580,104 @@ function DiretoriaPageContent() {
   const [receitaReportOpen, setReceitaReportOpen] = useState(false);
 
   const receitaRecebidaItems = useMemo(() => {
-    return (faturas || [])
+    const parseValorNum = (val?: number | string | null) => {
+      if (val == null) return 0;
+      const raw = String(val).trim();
+      if (!raw) return 0;
+      const norm = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw;
+      const n = Number(norm);
+      return Number.isFinite(n) ? n : 0;
+    };
+
+    const itemsByFaturaId = new Map<string, any[]>();
+    (faturaItens || []).forEach((it: any) => {
+      if (!it.fatura_id) return;
+      const arr = itemsByFaturaId.get(it.fatura_id) || [];
+      arr.push(it);
+      itemsByFaturaId.set(it.fatura_id, arr);
+    });
+
+    const result: ReceitaRecebidaItem[] = [];
+
+    (faturas || [])
       .filter((f) => f.status === "paga")
-      .map((f) => {
+      .forEach((f) => {
         const p = f.paciente_id ? patientDetailsMap.get(f.paciente_id) : null;
-        return {
+        const pacienteNome = p?.nome || "Paciente";
+        const baseDesc = f.especialidade || f.observacoes || "Atendimento";
+        const valorEfetivo = getFaturaEffectiveValue(f);
+
+        const linkedItems = itemsByFaturaId.get(f.id) || [];
+        const linkedObsList = linkedItems
+          .map((it) => (it.agendamento_id ? agendamentoObsMap.get(it.agendamento_id) : undefined))
+          .filter((obs): obs is string => Boolean(obs));
+
+        // 1. Verificar se há pagamento dividido (ex: Pix + Espécie) com valores individuais no agendamento vinculado
+        const parsedLinks = linkedObsList.map((obs) => ({
+          obs,
+          parsed: parsePagamentoSimples(obs),
+        }));
+        const splitEntry = parsedLinks.find(
+          (entry) =>
+            entry.parsed.pagamentos.length > 1 &&
+            entry.parsed.pagamentos.some((pg) => parseValorNum(pg.valor) > 0)
+        );
+
+        if (splitEntry && valorEfetivo > 0) {
+          const validSlices = splitEntry.parsed.pagamentos
+            .map((pg) => ({ ...pg, numVal: parseValorNum(pg.valor) }))
+            .filter((pg) => pg.numVal > 0);
+          const sumSlices = validSlices.reduce((acc, pg) => acc + pg.numVal, 0);
+
+          if (validSlices.length > 0 && sumSlices > 0) {
+            let allocated = 0;
+            validSlices.forEach((pg, idx) => {
+              const isLast = idx === validSlices.length - 1;
+              const sliceVal = isLast
+                ? Math.max(0, Number((valorEfetivo - allocated).toFixed(2)))
+                : Number(((pg.numVal / sumSlices) * valorEfetivo).toFixed(2));
+              allocated += sliceVal;
+              result.push({
+                id: `${f.id}-pg-${idx}`,
+                pacienteNome,
+                descricao: `${baseDesc} (${idx + 1}/${validSlices.length})`,
+                valor: sliceVal,
+                metodoRaw: pg.forma,
+                pagoEm: pg.data || f.pago_em,
+                competencia: f.competencia,
+              });
+            });
+            return;
+          }
+        }
+
+        // 2. Resolver forma de pagamento única:
+        // Priorizar método explícito não-padrão da fatura; caso contrário usar [Meio: ...] do agendamento vinculado
+        const fatMetodoNorm = (f.metodo || "").trim().toLowerCase();
+        const explicitAgMeio = parsedLinks.find(
+          (entry) => /\[Meio:/i.test(entry.obs) || entry.parsed.meio !== "Pix"
+        )?.parsed.meio;
+
+        let resolvedMetodo: string | null | undefined = f.metodo;
+        if ((!fatMetodoNorm || fatMetodoNorm === "pix") && explicitAgMeio) {
+          resolvedMetodo = explicitAgMeio;
+        } else if (!fatMetodoNorm) {
+          resolvedMetodo = "pix";
+        }
+
+        result.push({
           id: f.id,
-          pacienteNome: p?.nome || "Paciente",
-          descricao: f.especialidade || f.observacoes || "Atendimento",
-          valor: getFaturaEffectiveValue(f),
-          metodoRaw: f.metodo,
+          pacienteNome,
+          descricao: baseDesc,
+          valor: valorEfetivo,
+          metodoRaw: resolvedMetodo,
           pagoEm: f.pago_em,
           competencia: f.competencia,
-        };
+        });
       });
-  }, [faturas, faturaItens, patientDetailsMap]);
+
+    return result;
+  }, [faturas, faturaItens, agendamentoObsMap, patientDetailsMap]);
   const [selectedBillingProfs, setSelectedBillingProfs] = useState<string[]>([]);
   const [billingProfSearch, setBillingProfSearch] = useState("");
   const [billingProfsPopoverOpen, setBillingProfsPopoverOpen] = useState(false);

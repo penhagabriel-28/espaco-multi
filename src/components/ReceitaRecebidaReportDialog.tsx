@@ -62,7 +62,7 @@ const normalizeStr = (s?: string | null) =>
 
 export function classifyPaymentMethod(raw?: string | null): PaymentCategoryKey {
   const norm = normalizeStr(raw);
-  if (!norm) return "outros";
+  if (!norm) return "pix";
   if (norm === "pix" || (norm.includes("pix") && !norm.includes("especie") && !norm.includes("dinheiro"))) {
     return "pix";
   }

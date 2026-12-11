@@ -1833,11 +1833,30 @@ Fico à disposição para qualquer dúvida!`;
               .eq("agendamento_id", editing.id)
               .maybeSingle();
             if (it?.fatura_id) {
+              const normMeio = (combinedMeio || "")
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase();
+              const mappedMetodo =
+                normMeio.includes("especie") && !normMeio.includes("pix")
+                  ? "dinheiro"
+                  : normMeio.includes("dinheiro") && !normMeio.includes("pix")
+                    ? "dinheiro"
+                    : normMeio.includes("debito")
+                      ? "cartao_debito"
+                      : normMeio.includes("credito")
+                        ? "cartao_credito"
+                        : normMeio.includes("boleto")
+                          ? "boleto"
+                          : normMeio.includes("transferencia")
+                            ? "transferencia"
+                            : "pix";
               await supabase
                 .from("faturas")
                 .update({
                   status: "paga",
                   pago_em: new Date().toISOString(),
+                  metodo: mappedMetodo as any,
                 })
                 .eq("id", it.fatura_id);
             }
