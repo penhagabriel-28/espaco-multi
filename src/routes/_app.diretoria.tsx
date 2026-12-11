@@ -90,6 +90,7 @@ import {
 } from "@/components/ui/tooltip";
 import { ComprovantesPagamentoDialog } from "@/components/ComprovantesPagamentoDialog";
 import { WhatsAppCobrancaDialog } from "@/components/WhatsAppCobrancaDialog";
+import { ReceitaRecebidaReportDialog } from "@/components/ReceitaRecebidaReportDialog";
 
 
 function parseDateFromDescription(desc: string): number | null {
@@ -3565,6 +3566,24 @@ function DiretoriaPageContent() {
   // Billing Filters
   const [searchPatient, setSearchPatient] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [receitaReportOpen, setReceitaReportOpen] = useState(false);
+
+  const receitaRecebidaItems = useMemo(() => {
+    return (faturas || [])
+      .filter((f) => f.status === "paga")
+      .map((f) => {
+        const p = f.paciente_id ? patientDetailsMap.get(f.paciente_id) : null;
+        return {
+          id: f.id,
+          pacienteNome: p?.nome || "Paciente",
+          descricao: f.especialidade || f.observacoes || "Atendimento",
+          valor: getFaturaEffectiveValue(f),
+          metodoRaw: f.metodo,
+          pagoEm: f.pago_em,
+          competencia: f.competencia,
+        };
+      });
+  }, [faturas, faturaItens, patientDetailsMap]);
   const [selectedBillingProfs, setSelectedBillingProfs] = useState<string[]>([]);
   const [billingProfSearch, setBillingProfSearch] = useState("");
   const [billingProfsPopoverOpen, setBillingProfsPopoverOpen] = useState(false);
@@ -5685,15 +5704,30 @@ function DiretoriaPageContent() {
 
       {/* Financial Overview Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="border-emerald-500/10 shadow-sm relative overflow-hidden group hover:shadow-md transition duration-200">
+        <Card
+          role="button"
+          tabIndex={0}
+          onClick={() => setReceitaReportOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setReceitaReportOpen(true);
+            }
+          }}
+          title="Clique para abrir o relatório por forma de pagamento (Pix, Espécie, Débito e Crédito)"
+          className="border-emerald-500/10 shadow-sm relative overflow-hidden group hover:shadow-md hover:border-emerald-500/40 transition duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+        >
           <div className="absolute top-0 left-0 w-full h-1 bg-emerald-500" />
           <CardContent className="flex items-center gap-4 p-5">
-            <div className="grid h-12 w-12 place-items-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/20 dark:text-emerald-400">
+            <div className="grid h-12 w-12 place-items-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/20 dark:text-emerald-400 shrink-0">
               <TrendingUp className="h-6 w-6" />
             </div>
-            <div className="space-y-1">
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Receita Recebida
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Receita Recebida
+                </span>
+                <ChevronRight className="h-4 w-4 text-emerald-600/70 group-hover:translate-x-0.5 transition-transform shrink-0" />
               </div>
               <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
                 {brl(stats.faturamentoRecebido)}
@@ -8698,6 +8732,14 @@ function DiretoriaPageContent() {
         summaryText={getPatientSummaryText(whatsAppModal.patientId)}
         defaultPix="54.747.611/0001-27"
         clinicaNome="Espaço Multi"
+      />
+      {/* Relatório de Receita Recebida por Forma de Pagamento */}
+      <ReceitaRecebidaReportDialog
+        open={receitaReportOpen}
+        onOpenChange={setReceitaReportOpen}
+        inicio={inicio}
+        fim={fim}
+        items={receitaRecebidaItems}
       />
     </div>
   );
