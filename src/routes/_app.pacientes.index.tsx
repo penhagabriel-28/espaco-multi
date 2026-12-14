@@ -29,6 +29,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { differenceInYears, format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { getPacienteInatividadeInfo } from "@/lib/pacienteInatividade";
 
 export const Route = createFileRoute("/_app/pacientes/")({
   component: PacientesPage,
@@ -112,6 +113,47 @@ function PacientesPage() {
       return data ?? [];
     },
     staleTime: 10 * 1000,
+  });
+
+  const activePatientIds = useMemo(
+    () => (pacientes || []).filter((p: any) => p.status === "ativo").map((p: any) => p.id),
+    [pacientes]
+  );
+
+  // Última sessão (ou próxima futura) não cancelada de cada paciente ativo
+  const { data: latestAgByPaciente = {} } = useQuery<Record<string, string>>({
+    queryKey: ["pacientes-latest-agendamento", activePatientIds],
+    enabled: activePatientIds.length > 0,
+    staleTime: 60 * 1000,
+    queryFn: async () => {
+      const latestMap: Record<string, string> = {};
+      const remaining = new Set(activePatientIds);
+      let offset = 0;
+      const pageSize = 1000;
+
+      while (remaining.size > 0 && offset < 15000) {
+        const { data, error } = await supabase
+          .from("agendamentos")
+          .select("paciente_id, data_inicio")
+          .in("paciente_id", activePatientIds)
+          .neq("status", "cancelado")
+          .order("data_inicio", { ascending: false })
+          .range(offset, offset + pageSize - 1);
+
+        if (error) throw error;
+        const rows = data ?? [];
+        for (const row of rows) {
+          if (row.paciente_id && row.data_inicio && !latestMap[row.paciente_id]) {
+            latestMap[row.paciente_id] = row.data_inicio;
+            remaining.delete(row.paciente_id);
+          }
+        }
+        if (rows.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      return latestMap;
+    },
   });
 
   const deleteMutation = useMutation({
@@ -464,6 +506,24 @@ function PacientesPage() {
                               {item.profissionais?.nome}
                             </Badge>
                           ))}
+                        </div>
+                      );
+                    })()}
+                    {p.status === "ativo" && (() => {
+                      const inatividade = getPacienteInatividadeInfo(latestAgByPaciente[p.id]);
+                      return (
+                        <div className="mt-2">
+                          <Badge
+                            variant="outline"
+                            title={inatividade.title}
+                            className={cn(
+                              "text-[10px] font-medium px-2 py-0.5 gap-1",
+                              inatividade.badgeClass
+                            )}
+                          >
+                            <Clock className="h-3 w-3 shrink-0" />
+                            <span>{inatividade.label}</span>
+                          </Badge>
                         </div>
                       );
                     })()}

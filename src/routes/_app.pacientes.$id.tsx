@@ -32,6 +32,7 @@ import {
   Trash2,
   Calendar,
   CalendarOff,
+  Clock,
   FileText,
   HeartPulse,
   Sparkles,
@@ -62,6 +63,7 @@ import {
 import { parseRelatorioSessao } from "@/lib/pagamentoSessao";
 import { ResumoEvolucaoIADialog } from "@/components/ResumoEvolucaoIADialog";
 import { isProfissionalAdmin, cn } from "@/lib/utils";
+import { getPacienteInatividadeInfo } from "@/lib/pacienteInatividade";
 import {
   getDefaultRoomIdForProfessional,
   isDefaultRoomForProfessional,
@@ -345,6 +347,30 @@ function PacienteDetail() {
                 >
                   {paciente.status.replace("_", " ")}
                 </Badge>
+                {paciente.status === "ativo" && (() => {
+                  const latestNonCancelled = (ags || [])
+                    .filter((a: any) => a.status !== "cancelado" && a.data_inicio)
+                    .reduce<string | null>((latest, a: any) => {
+                      if (!latest || new Date(a.data_inicio) > new Date(latest)) {
+                        return a.data_inicio;
+                      }
+                      return latest;
+                    }, null);
+                  const inatividade = getPacienteInatividadeInfo(latestNonCancelled);
+                  return (
+                    <Badge
+                      variant="outline"
+                      title={inatividade.title}
+                      className={cn(
+                        "font-semibold text-xs px-2.5 py-0.5 gap-1.5",
+                        inatividade.badgeClass
+                      )}
+                    >
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      <span>{inatividade.label}</span>
+                    </Badge>
+                  );
+                })()}
               </div>
 
               {/* Botões Destacados Imediatamente ao Lado do Nome */}
