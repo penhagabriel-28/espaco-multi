@@ -40,6 +40,7 @@ import {
 import { isProfissionalAdmin } from "@/lib/utils";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { getPatientAbaTemplate } from "@/lib/planosAbaTemplates";
 
 const generateUUID = () => {
   if (typeof window !== "undefined" && window.crypto && window.crypto.randomUUID) {
@@ -187,6 +188,21 @@ export function PlanoAbaDialog({
   ]);
   const [observacoesMedica, setObservacoesMedica] = useState("");
   const [programas, setProgramas] = useState<Programa[]>([]);
+  const [templateVersao, setTemplateVersao] = useState<string | null>(null);
+
+  const patientTemplate = useMemo(
+    () => getPatientAbaTemplate(pacienteId, pacienteNome),
+    [pacienteId, pacienteNome],
+  );
+
+  const buildTemplateProgramas = (tpl: NonNullable<typeof patientTemplate>): Programa[] =>
+    tpl.programas.map((p) => ({
+      id: generateUUID(),
+      nome: p.nome,
+      descricao: p.descricao || "",
+      tentativas_prog: p.tentativas_prog,
+      respostas: {},
+    }));
 
   // Initialize fields when opening (only once per open cycle)
   const initializedRef = useRef(false);
@@ -199,7 +215,7 @@ export function PlanoAbaDialog({
     initializedRef.current = true;
 
     if (value && typeof value === "object" && Array.isArray(value.programas)) {
-      // Load existing plan
+      // Load existing plan (preserves all previous sessions intact)
       setSupervisorId(value.supervisor_id ?? "");
       setTentativasMax(value.tentativas_max ?? 19);
       setAvaliacoesPreferencia(
@@ -209,6 +225,7 @@ export function PlanoAbaDialog({
       );
       setObservacoesMedica(value.observacoes_medica ?? "");
       setProgramas(value.programas);
+      setTemplateVersao(value.template_versao ?? null);
       return;
     }
 
@@ -223,8 +240,23 @@ export function PlanoAbaDialog({
           .order("data_inicio", { ascending: false })
           .limit(1);
 
-        if (!error && data && data.length > 0 && data[0].plano_aba) {
-          const prevPlan = data[0].plano_aba as any;
+        const prevPlan = !error && data && data.length > 0 ? (data[0].plano_aba as any) : null;
+
+        // If this patient has an updated ABA template newer than the last saved session, load it for new sessions
+        if (patientTemplate && prevPlan?.template_versao !== patientTemplate.versao) {
+          if (prevPlan?.supervisor_id) {
+            setSupervisorId(prevPlan.supervisor_id);
+          }
+          setTentativasMax(patientTemplate.tentativasMax ?? 12);
+          setAvaliacoesPreferencia(["", "", "", ""]);
+          setObservacoesMedica("");
+          setProgramas(buildTemplateProgramas(patientTemplate));
+          setTemplateVersao(patientTemplate.versao);
+          toast.success(`Novo Plano ABA atualizado carregado para ${pacienteNome}!`);
+          return;
+        }
+
+        if (prevPlan) {
           setSupervisorId(prevPlan.supervisor_id ?? "");
           setTentativasMax(prevPlan.tentativas_max ?? 19);
           setAvaliacoesPreferencia(
@@ -233,6 +265,7 @@ export function PlanoAbaDialog({
               : ["", "", "", ""]
           );
           setObservacoesMedica(prevPlan.observacoes_medica ?? "");
+          setTemplateVersao(prevPlan.template_versao ?? null);
 
           const cleanedPrograms = (prevPlan.programas ?? []).map((p: any) => ({
             id: p.id || generateUUID(),
@@ -243,6 +276,27 @@ export function PlanoAbaDialog({
           }));
           setProgramas(cleanedPrograms);
           toast.success("Estrutura do Plano ABA copiada do último atendimento!");
+        } else if (patientTemplate) {
+          setTentativasMax(patientTemplate.tentativasMax ?? 12);
+          setProgramas(buildTemplateProgramas(patientTemplate));
+          setTemplateVersao(patientTemplate.versao);
+          toast.success(`Novo Plano ABA atualizado carregado para ${pacienteNome}!`);
+        } else {
+          setProgramas(
+            DEFAULT_PROGRAMAS.map((p) => ({
+              ...p,
+              id: generateUUID(),
+              respostas: {},
+            }))
+          );
+          setTemplateVersao(null);
+        }
+      } catch (err) {
+        console.error("Failed to load historical Plano ABA:", err);
+        if (patientTemplate) {
+          setTentativasMax(patientTemplate.tentativasMax ?? 12);
+          setProgramas(buildTemplateProgramas(patientTemplate));
+          setTemplateVersao(patientTemplate.versao);
         } else {
           setProgramas(
             DEFAULT_PROGRAMAS.map((p) => ({
@@ -252,20 +306,11 @@ export function PlanoAbaDialog({
             }))
           );
         }
-      } catch (err) {
-        console.error("Failed to load historical Plano ABA:", err);
-        setProgramas(
-          DEFAULT_PROGRAMAS.map((p) => ({
-            ...p,
-            id: generateUUID(),
-            respostas: {},
-          }))
-        );
       }
     };
 
     loadHistory();
-  }, [open, value, pacienteId]);
+  }, [open, value, pacienteId, pacienteNome, patientTemplate]);
 
   // Auto-select supervisor when professional list arrives (only if none chosen yet)
   useEffect(() => {
@@ -325,8 +370,15 @@ export function PlanoAbaDialog({
     }
   };
 
-  // Restore default programs
+  // Restore default programs (uses patient's updated template when available)
   const handleRestoreDefault = () => {
+    if (patientTemplate) {
+      setTentativasMax(patientTemplate.tentativasMax ?? 12);
+      setProgramas(buildTemplateProgramas(patientTemplate));
+      setTemplateVersao(patientTemplate.versao);
+      toast.success(`Plano ABA atualizado de ${pacienteNome} carregado!`);
+      return;
+    }
     setProgramas(
       DEFAULT_PROGRAMAS.map((p) => ({
         ...p,
@@ -334,6 +386,7 @@ export function PlanoAbaDialog({
         respostas: {},
       }))
     );
+    setTemplateVersao(null);
     toast.success("Plano ABA restaurado para o modelo padrão.");
   };
 
@@ -349,6 +402,7 @@ export function PlanoAbaDialog({
       avaliacoes_preferencia: avaliacoesPreferencia.filter(Boolean),
       observacoes_medica: observacoesMedica,
       programas: programas,
+      ...(templateVersao ? { template_versao: templateVersao } : {}),
     };
     onChange(payload);
     if (onConfirm) {
@@ -601,7 +655,7 @@ export function PlanoAbaDialog({
                 onClick={handleRestoreDefault}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Restaurar Padrão
+                {patientTemplate ? "Carregar Plano Atual" : "Restaurar Padrão"}
               </Button>
             </div>
           </DialogHeader>
