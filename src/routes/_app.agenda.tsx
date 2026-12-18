@@ -114,6 +114,19 @@ function Agenda() {
         },
         () => {
           qc.invalidateQueries({ queryKey: ["ags"] });
+          qc.invalidateQueries({ queryKey: ["agenda-faturas-pagas-semana"] });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "faturas",
+        },
+        () => {
+          qc.invalidateQueries({ queryKey: ["agenda-faturas-pagas-semana"] });
+          qc.invalidateQueries({ queryKey: ["ags"] });
         }
       )
       .subscribe();
@@ -324,9 +337,13 @@ function Agenda() {
     return Array.isArray(ags) ? ags.map((a: any) => a.id).filter(Boolean) : [];
   }, [ags]);
 
+  const agIdsKey = useMemo(() => {
+    return [...agIds].sort().join(",");
+  }, [agIds]);
+
   // Conexão com Diretoria: agendamentos vinculados a faturas pagas
   const { data: paidFromDiretoriaIds = new Set<string>() } = useQuery({
-    queryKey: ["agenda-faturas-pagas-semana", agIds.sort().join(",")],
+    queryKey: ["agenda-faturas-pagas-semana", agIdsKey],
     queryFn: async () => {
       if (agIds.length === 0) return new Set<string>();
       const { data, error } = await supabase
@@ -668,9 +685,13 @@ function Agenda() {
           <AgendamentoDialog
             editing={dialog.editing}
             defaults={dialog.defaults}
+            isFaturaPagaNaDiretoria={Boolean(
+              dialog.editing?.id && paidFromDiretoriaIds?.has(dialog.editing.id),
+            )}
             onSaved={() => {
               setDialog({ open: false });
               qc.invalidateQueries({ queryKey: ["ags"] });
+              qc.invalidateQueries({ queryKey: ["agenda-faturas-pagas-semana"] });
               qc.invalidateQueries({ queryKey: ["patient-ags-dialog"] });
               qc.invalidateQueries({ queryKey: ["faturas"] });
             }}
@@ -906,15 +927,26 @@ const FragmentRow = memo(
                 const fimSessao = a.data_fim ? new Date(a.data_fim) : new Date(a.data_inicio);
                 const passouHorario = agora > fimSessao;
 
-                const isFaturaPagaNaDiretoria = paidFromDiretoriaIds?.has(a.id);
-                const isStatusPago = a.status === "pago" || isFaturaPagaNaDiretoria;
+                const normalizedStatus = String(a.status || "").trim().toLowerCase();
+                const isFaturaPagaNaDiretoria = Boolean(paidFromDiretoriaIds?.has(a.id));
+                const isStatusPago = normalizedStatus === "pago" || isFaturaPagaNaDiretoria;
 
                 const pagParsed = parsePagamentoSimples(a.observacoes);
-                const isParcial = !isStatusPago && (a.status === "pago_parcial" || (pagParsed.isParcial && a.status !== "cancelado" && a.status !== "ferias"));
+                const isParcial =
+                  !isStatusPago &&
+                  (normalizedStatus === "pago_parcial" ||
+                    (pagParsed.isParcial &&
+                      normalizedStatus !== "cancelado" &&
+                      normalizedStatus !== "ferias"));
                 const isQuitado = isStatusPago;
 
-                const naoPago = !isQuitado && !isParcial && a.status !== "cancelado" && a.status !== "ferias";
-                const isAtrasadoNaoPago = !isMensal && passouHorario && (naoPago || isParcial);
+                const naoPago =
+                  !isQuitado &&
+                  !isParcial &&
+                  normalizedStatus !== "cancelado" &&
+                  normalizedStatus !== "ferias";
+                const isAtrasadoNaoPago =
+                  !isMensal && !isStatusPago && passouHorario && (naoPago || isParcial);
 
                 const meio = pagParsed.meio;
 
@@ -1052,9 +1084,10 @@ const FragmentRow = memo(
   },
   (prevProps, nextProps) => {
     return (
-      prevProps.h === nextProps.h &&
+      prevProps.slot === nextProps.slot &&
       prevProps.ags === nextProps.ags &&
-      prevProps.days === nextProps.days
+      prevProps.days === nextProps.days &&
+      prevProps.paidFromDiretoriaIds === nextProps.paidFromDiretoriaIds
     );
   }
 );
@@ -1062,6 +1095,7 @@ const FragmentRow = memo(
 function AgendamentoDialog({
   editing,
   defaults,
+  isFaturaPagaNaDiretoria = false,
   onSaved,
   onCancel,
   triggerNewPatient,
@@ -1070,6 +1104,7 @@ function AgendamentoDialog({
 }: {
   editing?: any;
   defaults?: any;
+  isFaturaPagaNaDiretoria?: boolean;
   onSaved: () => void;
   onCancel: (a: any) => void;
   triggerNewPatient: (
@@ -1110,7 +1145,9 @@ function AgendamentoDialog({
     editing?.status === "falta" && (initialPagParcial || editing?.observacoes?.includes("[Meio:")) ? "sim" : "nao";
   const [pacientePagouFalta, setPacientePagouFalta] = useState<"sim" | "nao">(initialPacientePagouFalta);
 
-  const isAlreadyPago = editing?.status === "pago";
+  const isAlreadyPago =
+    String(editing?.status || "").trim().toLowerCase() === "pago" ||
+    Boolean(isFaturaPagaNaDiretoria);
 
   const initialStatus =
     isAlreadyPago
@@ -2166,7 +2203,9 @@ Fico à disposição para qualquer dúvida!`;
                       {(() => {
                         const fim = editing?.data_fim ? new Date(editing.data_fim) : (editing?.data_inicio ? new Date(editing.data_inicio) : null);
                         const passou = fim && new Date() > fim;
-                        const isQuitado = form.status === "pago";
+                        const isQuitado =
+                          String(form.status || "").trim().toLowerCase() === "pago" ||
+                          Boolean(isFaturaPagaNaDiretoria);
                         const pendente = !isQuitado && form.status !== "cancelado" && form.status !== "ferias";
                         if (!isMensal && passou && pendente) {
                           const isParcial = form.status === "pago_parcial" || pagamentosParciais.length > 0;

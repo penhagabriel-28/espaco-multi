@@ -1754,7 +1754,7 @@ export function DetalhesSessaoDialog({
     try {
       const { data: latestRow } = await supabase
         .from("agendamentos")
-        .select("observacoes")
+        .select("observacoes, status")
         .eq("id", session.id)
         .maybeSingle();
 
@@ -1763,7 +1763,15 @@ export function DetalhesSessaoDialog({
           ? latestRow.observacoes
           : session.observacoes;
       const fullNote = mergeRelatorioSessao(baseObs, sessionNoteEdit);
-      const statusToSave = sessionStatusEdit === "pago_parcial" ? "confirmado" : sessionStatusEdit;
+      const latestIsPago =
+        String(latestRow?.status || "").trim().toLowerCase() === "pago";
+      const userChangedStatus = sessionStatusEdit !== (session.status || "realizado");
+      const statusToSave =
+        latestIsPago && !userChangedStatus
+          ? "pago"
+          : sessionStatusEdit === "pago_parcial"
+            ? "confirmado"
+            : sessionStatusEdit;
       const { error } = await supabase
         .from("agendamentos")
         .update({

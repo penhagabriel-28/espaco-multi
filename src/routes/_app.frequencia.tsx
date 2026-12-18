@@ -640,14 +640,30 @@ function FrequenciaPage() {
       signatureBase64: string;
       name: string;
     }) => {
+      const { data: currentAg } = await supabase
+        .from("agendamentos")
+        .select("status")
+        .eq("id", agId)
+        .maybeSingle();
+
+      const isAlreadyPaid =
+        String(currentAg?.status || "").trim().toLowerCase() === "pago";
+
+      const updatePayload: Record<string, any> = {
+        assinatura_responsavel: signatureBase64,
+        nome_assinante: name,
+        data_assinatura: new Date().toISOString(),
+      };
+
+      // Nunca rebaixar uma sessão já paga para "realizado" ao assinar frequência,
+      // pois isso reabriria a fatura no trigger financeiro e reativaria o alerta "Cobrar" na Agenda.
+      if (!isAlreadyPaid) {
+        updatePayload.status = "realizado";
+      }
+
       const { data, error } = await supabase
         .from("agendamentos")
-        .update({
-          assinatura_responsavel: signatureBase64,
-          nome_assinante: name,
-          data_assinatura: new Date().toISOString(),
-          status: "realizado",
-        } as any)
+        .update(updatePayload as any)
         .eq("id", agId);
       if (error) throw error;
       return data;
@@ -657,6 +673,8 @@ function FrequenciaPage() {
       qc.invalidateQueries({ queryKey: ["faturas"] });
       qc.invalidateQueries({ queryKey: ["dir-faturas"] });
       qc.invalidateQueries({ queryKey: ["agendamentos"] });
+      qc.invalidateQueries({ queryKey: ["ags"] });
+      qc.invalidateQueries({ queryKey: ["agenda-faturas-pagas-semana"] });
       qc.invalidateQueries({ queryKey: ["freq-signature-view"] });
       toast.success("Frequência assinada com sucesso!");
       setSignDialog({ open: false, ag: null });
