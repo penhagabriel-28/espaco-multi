@@ -376,11 +376,13 @@ export function GrupoNotasFiscaisDialog({
           const reqMeses = req.meses_referencia || "";
           const reqObs = req.observacoes || "";
           const reqDateMonth = req.data_solicitacao ? req.data_solicitacao.substring(0, 7) : "";
+          const hasExplicitRefMonth =
+            Boolean(reqMeses) || /\[Mês de Referência:\s*\d{4}-\d{2}/i.test(reqObs);
 
           const matchesMonth =
             reqMeses.includes(selectedMonth) ||
             reqObs.includes(selectedMonth) ||
-            (reqDateMonth === selectedMonth && !reqMeses);
+            (!hasExplicitRefMonth && reqDateMonth === selectedMonth);
 
           if (matchesMonth) {
             existingReqsByPatient.set(req.paciente_id, req);
@@ -701,9 +703,34 @@ export function GrupoNotasFiscaisDialog({
 
     try {
       let createdCount = 0;
+      let skippedDuplicates = 0;
       const errors: string[] = [];
 
+      // Verificar diretamente no banco se já existe Nota Fiscal para este paciente e mês de referência
+      const selectedPatientIds = selectedEntries.map((m) => m.paciente_id);
+      let existingPatientIdsInDb = new Set<string>();
+      if (selectedPatientIds.length > 0 && notaFiscalTipo?.id) {
+        const { data: existingRows } = await supabase
+          .from("controle_relatorios")
+          .select("paciente_id, observacoes, data_solicitacao")
+          .eq("tipo_documento_id", notaFiscalTipo.id)
+          .in("paciente_id", selectedPatientIds);
+
+        (existingRows || []).forEach((row: any) => {
+          const obs = row.observacoes || "";
+          const dateMonth = row.data_solicitacao ? row.data_solicitacao.substring(0, 7) : "";
+          const hasExplicitRef = /\[Mês de Referência:\s*\d{4}-\d{2}/i.test(obs);
+          if (obs.includes(selectedMonth) || (!hasExplicitRef && dateMonth === selectedMonth)) {
+            existingPatientIdsInDb.add(row.paciente_id);
+          }
+        });
+      }
+
       for (const m of selectedEntries) {
+        if (existingPatientIdsInDb.has(m.paciente_id)) {
+          skippedDuplicates++;
+          continue;
+        }
         const stateItem = batchItemsState[m.paciente_id];
         const valorNum = Number(stateItem?.valor || 0);
         const cleanCpf = m.responsavel_cpf ? m.responsavel_cpf.replace(/\D/g, "") : null;
@@ -751,6 +778,10 @@ export function GrupoNotasFiscaisDialog({
       if (createdCount > 0) {
         toast.success(
           `🎉 ${createdCount} solicitações de Nota Fiscal geradas com sucesso para ${selectedMonth}!`
+        );
+      } else if (skippedDuplicates > 0 && errors.length === 0) {
+        toast.info(
+          `Todas as ${skippedDuplicates} solicitações selecionadas já existiam para ${selectedMonth} e não foram duplicadas.`
         );
       }
 

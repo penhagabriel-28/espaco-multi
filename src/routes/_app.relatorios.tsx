@@ -639,10 +639,12 @@ function RelatoriosPage() {
         const reqMeses = req.meses_referencia || "";
         const reqObs = req.observacoes || "";
         const reqDateMonth = req.data_solicitacao ? req.data_solicitacao.substring(0, 7) : "";
+        const hasExplicitRefMonth =
+          Boolean(reqMeses) || /\[Mês de Referência:\s*\d{4}-\d{2}/i.test(reqObs);
         return (
           reqMeses.includes(accountantFilterMonth) ||
           reqObs.includes(accountantFilterMonth) ||
-          (reqDateMonth === accountantFilterMonth && !reqMeses)
+          (!hasExplicitRefMonth && reqDateMonth === accountantFilterMonth)
         );
       }
 
