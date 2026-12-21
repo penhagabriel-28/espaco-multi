@@ -40,6 +40,8 @@ import {
   Info,
   DollarSign,
   UserCheck,
+  Pencil,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatCPF } from "@/components/PacienteFormDialog";
@@ -133,12 +135,30 @@ export function GrupoNotasFiscaisDialog({
   const [isSavingMembros, setIsSavingMembros] = useState(false);
 
   // State for batch generation selection and values
-  // Map of paciente_id -> { selected: boolean, valor: string, isExisting: boolean, existingId?: string }
+  // Map of paciente_id -> { selected: boolean, valor: string, isExisting: boolean, existingId?: string, existingDate?: string }
   const [batchItemsState, setBatchItemsState] = useState<
-    Record<string, { selected: boolean; valor: string; isExisting: boolean; existingDate?: string }>
+    Record<
+      string,
+      {
+        selected: boolean;
+        valor: string;
+        isExisting: boolean;
+        existingId?: string;
+        existingDate?: string;
+      }
+    >
   >({});
   const [isLoadingFaturas, setIsLoadingFaturas] = useState(false);
   const [isGeneratingBatch, setIsGeneratingBatch] = useState(false);
+
+  // Inline responsible editing state inside "Lote do Mês (Gerar)"
+  const [editingRespPacId, setEditingRespPacId] = useState<string | null>(null);
+  const [editRespId, setEditRespId] = useState<string>("");
+  const [editRespNome, setEditRespNome] = useState<string>("");
+  const [editRespCpf, setEditRespCpf] = useState<string>("");
+  const [editRespEmail, setEditRespEmail] = useState<string>("");
+  const [editRespEndereco, setEditRespEndereco] = useState<string>("");
+  const [isSavingInlineResp, setIsSavingInlineResp] = useState(false);
 
   // New member form inside the management tab
   const [newPacId, setNewPacId] = useState("");
@@ -394,7 +414,13 @@ export function GrupoNotasFiscaisDialog({
         // Build batchItemsState
         const newState: Record<
           string,
-          { selected: boolean; valor: string; isExisting: boolean; existingDate?: string }
+          {
+            selected: boolean;
+            valor: string;
+            isExisting: boolean;
+            existingId?: string;
+            existingDate?: string;
+          }
         > = {};
 
         membros.forEach((m) => {
@@ -433,6 +459,7 @@ export function GrupoNotasFiscaisDialog({
             selected: m.ativo && !isExisting,
             valor: finalValNum > 0 ? finalValNum.toFixed(2) : "0.00",
             isExisting,
+            existingId: existing?.id,
             existingDate: existing?.data_solicitacao
               ? format(parseISO(existing.data_solicitacao), "dd/MM/yyyy")
               : undefined,
@@ -474,6 +501,130 @@ export function GrupoNotasFiscaisDialog({
         valor: val,
       },
     }));
+  };
+
+  // Helper to list registered responsibles for a patient (splitting combined names)
+  const getPatientResponsibles = (pacId: string) => {
+    const rawResps = responsaveis.filter((r) => r.paciente_id === pacId);
+    const parsed: Array<{
+      id: string;
+      rawId: string;
+      nome: string;
+      cpf: string;
+      email: string;
+      endereco: string;
+      parentesco?: string;
+    }> = [];
+    rawResps.forEach((r: any) => {
+      const splitNames = splitResponsibleNames(r.nome);
+      if (splitNames.length > 1) {
+        splitNames.forEach((sName: string, idx: number) => {
+          parsed.push({
+            id: `${r.id}_${idx}`,
+            rawId: r.id,
+            nome: sName,
+            cpf: idx === 0 && r.cpf ? formatCPF(r.cpf) : "",
+            email: r.email || "",
+            endereco: r.endereco || "",
+            parentesco: r.parentesco || undefined,
+          });
+        });
+      } else if (r.nome) {
+        parsed.push({
+          id: r.id,
+          rawId: r.id,
+          nome: r.nome,
+          cpf: r.cpf ? formatCPF(r.cpf) : "",
+          email: r.email || "",
+          endereco: r.endereco || "",
+          parentesco: r.parentesco || undefined,
+        });
+      }
+    });
+    return parsed;
+  };
+
+  const handleOpenInlineRespEdit = (m: GrupoNfMembro) => {
+    setEditingRespPacId(m.paciente_id);
+    setEditRespId(m.responsavel_id || "");
+    setEditRespNome(m.responsavel_nome || "");
+    setEditRespCpf(m.responsavel_cpf ? formatCPF(m.responsavel_cpf) : "");
+    setEditRespEmail(m.responsavel_email || "");
+    setEditRespEndereco(m.responsavel_endereco || "");
+  };
+
+  const handleSaveInlineRespEdit = async (m: GrupoNfMembro) => {
+    const trimmedName = editRespNome.trim();
+    if (!trimmedName) {
+      toast.error("Informe o nome do responsável.");
+      return;
+    }
+
+    const cleanCpf = editRespCpf.replace(/\D/g, "");
+    setIsSavingInlineResp(true);
+
+    try {
+      const updatedMember: GrupoNfMembro = {
+        ...m,
+        responsavel_id: editRespId || m.responsavel_id,
+        responsavel_nome: trimmedName,
+        responsavel_cpf: cleanCpf,
+        responsavel_email: editRespEmail.trim() || undefined,
+        responsavel_endereco: editRespEndereco.trim() || undefined,
+      };
+
+      const updatedList = membros.map((item) =>
+        item.paciente_id === m.paciente_id ? updatedMember : item
+      );
+
+      // 1. Update state & localStorage
+      setMembros(updatedList);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
+      }
+
+      // 2. Persist in pacientes.observacoes (<!--GRUPO_NF:...-->)
+      const pac = activePatients.find((p) => p.id === m.paciente_id);
+      if (pac) {
+        const currentObs = pac.observacoes || "";
+        const cleanObs = currentObs.replace(/<!--GRUPO_NF:.*?-->/g, "").trim();
+        const tagPayload = {
+          ativo: updatedMember.ativo,
+          responsavel_id: updatedMember.responsavel_id || null,
+          responsavel_nome: updatedMember.responsavel_nome,
+          responsavel_cpf: updatedMember.responsavel_cpf,
+          responsavel_email: updatedMember.responsavel_email || null,
+          responsavel_endereco: updatedMember.responsavel_endereco || null,
+          profissional_id: updatedMember.profissional_id || null,
+          especialidades: updatedMember.especialidades || null,
+          valor_padrao: updatedMember.valor_padrao || null,
+        };
+        const newObs = `${cleanObs}\n\n<!--GRUPO_NF:${JSON.stringify(tagPayload)}-->`.trim();
+        await supabase.from("pacientes").update({ observacoes: newObs }).eq("id", m.paciente_id);
+        qc.invalidateQueries({ queryKey: ["active-patients-list"] });
+      }
+
+      // 3. If a request for selectedMonth already exists, update its responsible too
+      const existingId = batchItemsState[m.paciente_id]?.existingId;
+      if (existingId) {
+        await supabase
+          .from("controle_relatorios")
+          .update({
+            responsavel_nome: trimmedName,
+            responsavel_cpf: cleanCpf || null,
+          })
+          .eq("id", existingId);
+        qc.invalidateQueries({ queryKey: ["controle-relatorios"] });
+      }
+
+      setEditingRespPacId(null);
+      toast.success(`Responsável de ${m.paciente_nome} atualizado!`);
+    } catch (err: any) {
+      console.error("Erro ao atualizar responsável:", err);
+      toast.error("Erro ao atualizar responsável: " + (err.message || "Tente novamente"));
+    } finally {
+      setIsSavingInlineResp(false);
+    }
   };
 
   // Toggle select all
@@ -1044,7 +1195,117 @@ export function GrupoNotasFiscaisDialog({
                                   • {m.especialidades}
                                 </span>
                               )}
+                              {editingRespPacId !== m.paciente_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenInlineRespEdit(m)}
+                                  className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline font-medium cursor-pointer ml-1"
+                                  title="Alterar responsável da nota fiscal"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  Alterar
+                                </button>
+                              )}
                             </div>
+
+                            {editingRespPacId === m.paciente_id && (
+                              <div className="mt-2 p-2.5 rounded-lg border bg-muted/30 space-y-2 max-w-xl">
+                                {(() => {
+                                  const pacResps = getPatientResponsibles(m.paciente_id);
+                                  if (pacResps.length === 0) return null;
+                                  return (
+                                    <div className="space-y-1">
+                                      <span className="text-[10px] font-medium text-muted-foreground block">
+                                        Responsáveis cadastrados na ficha:
+                                      </span>
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {pacResps.map((r) => {
+                                          const isPicked =
+                                            editRespNome.trim().toLowerCase() ===
+                                            r.nome.trim().toLowerCase();
+                                          return (
+                                            <button
+                                              key={r.id}
+                                              type="button"
+                                              onClick={() => {
+                                                setEditRespId(r.rawId);
+                                                setEditRespNome(r.nome);
+                                                setEditRespCpf(r.cpf || "");
+                                                setEditRespEmail(r.email || "");
+                                                setEditRespEndereco(r.endereco || "");
+                                              }}
+                                              className={cn(
+                                                "px-2 py-0.5 rounded-full text-[11px] border transition-colors cursor-pointer",
+                                                isPicked
+                                                  ? "bg-primary text-primary-foreground border-primary font-medium"
+                                                  : "bg-background hover:bg-muted border-border text-foreground"
+                                              )}
+                                            >
+                                              {r.nome}
+                                              {r.parentesco ? ` (${r.parentesco})` : ""}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <div className="space-y-1">
+                                    <Label className="text-[10px] text-muted-foreground">
+                                      Nome do Responsável
+                                    </Label>
+                                    <Input
+                                      value={editRespNome}
+                                      onChange={(e) => setEditRespNome(e.target.value)}
+                                      placeholder="Nome completo"
+                                      className="h-7 text-xs bg-background"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-[10px] text-muted-foreground">
+                                      CPF
+                                    </Label>
+                                    <Input
+                                      value={editRespCpf}
+                                      onChange={(e) => setEditRespCpf(formatCPF(e.target.value))}
+                                      placeholder="000.000.000-00"
+                                      maxLength={14}
+                                      className="h-7 text-xs font-mono bg-background"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-7 px-2 text-xs"
+                                    onClick={() => setEditingRespPacId(null)}
+                                    disabled={isSavingInlineResp}
+                                  >
+                                    <X className="h-3 w-3 mr-1" />
+                                    Cancelar
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    className="h-7 px-2.5 text-xs"
+                                    onClick={() => handleSaveInlineRespEdit(m)}
+                                    disabled={isSavingInlineResp}
+                                  >
+                                    {isSavingInlineResp ? (
+                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                                    ) : (
+                                      <Check className="h-3 w-3 mr-1" />
+                                    )}
+                                    Salvar
+                                  </Button>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </div>
 
