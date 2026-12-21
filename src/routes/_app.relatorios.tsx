@@ -3620,7 +3620,7 @@ function RelatoriosPage() {
                     </SelectItem>
                     {availableMonths.map((m) => (
                       <SelectItem key={m.value} value={m.value}>
-                        {m.fullLabel}
+                        {m.yearMonth}
                       </SelectItem>
                     ))}
                   </SelectContent>
