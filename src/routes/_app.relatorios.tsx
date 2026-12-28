@@ -95,6 +95,7 @@ function RelatoriosPage() {
   const [activeTab, setActiveTab] = useState("metricas");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"todos" | "pendente" | "atrasado" | "entregue">("todos");
+  const [refMonthFilter, setRefMonthFilter] = useState<string>("todos");
   
   // Dialog form state
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -355,25 +356,67 @@ function RelatoriosPage() {
     return { total, entregues, atrasados, pendentes };
   }, [computedRequests]);
 
+  // Extrai meses de referência (YYYY-MM) de meses_referencia ou observacoes ([Mês de Referência: YYYY-MM])
+  const extractInvoiceRefMonths = (req: any): string[] => {
+    const rawList: string[] = [];
+    if (typeof req?.meses_referencia === "string" && req.meses_referencia.trim()) {
+      req.meses_referencia.split(",").forEach((m: string) => {
+        const t = m.trim();
+        if (/^\d{4}-\d{2}$/.test(t)) rawList.push(t);
+      });
+    }
+    const obs = typeof req?.observacoes === "string" ? req.observacoes : "";
+    if (obs) {
+      const tagRegex = /\[M[eê]s(?:es)?\s+de\s+Refer[eê]ncia:\s*([^\]]+)\]/gi;
+      let match: RegExpExecArray | null;
+      while ((match = tagRegex.exec(obs)) !== null) {
+        const inner = match[1] || "";
+        const ymMatches = inner.match(/\d{4}-\d{2}/g);
+        if (ymMatches) rawList.push(...ymMatches);
+      }
+    }
+    return Array.from(new Set(rawList));
+  };
+
+  const formatRefMonthShort = (ym: string): string => {
+    try {
+      const d = parseISO(`${ym}-01`);
+      const label = format(d, "MMM/yyyy", { locale: ptBR });
+      return label.charAt(0).toUpperCase() + label.slice(1);
+    } catch {
+      return ym;
+    }
+  };
+
   // Filter and search logic
   const filteredRequests = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
     return computedRequests.filter((req) => {
       const pacienteNome = req.paciente?.nome || "";
       const responsavelNome = req.responsavel_nome || "";
       const profissionalNome = req.profissional?.nome || "";
       const tipoNome = req.tipo_documento?.nome || "Relatório de Evolução";
+      const refMonths = extractInvoiceRefMonths(req);
+      const refMonthsText = refMonths.map((m) => `${m} ${formatRefMonthShort(m)}`).join(" ").toLowerCase();
 
       const matchesSearch =
-        pacienteNome.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        responsavelNome.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        profissionalNome.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        tipoNome.toLowerCase().includes(searchQuery.toLowerCase());
+        !q ||
+        pacienteNome.toLowerCase().includes(q) ||
+        responsavelNome.toLowerCase().includes(q) ||
+        profissionalNome.toLowerCase().includes(q) ||
+        tipoNome.toLowerCase().includes(q) ||
+        refMonthsText.includes(q);
 
       const matchesStatus = statusFilter === "todos" || req.statusLabel === statusFilter;
 
-      return matchesSearch && matchesStatus;
+      const matchesRefMonth =
+        refMonthFilter === "todos" ||
+        refMonths.includes(refMonthFilter) ||
+        (refMonths.length === 0 && (req.data_solicitacao || "").substring(0, 7) === refMonthFilter);
+
+      return matchesSearch && matchesStatus && matchesRefMonth;
     });
-  }, [computedRequests, searchQuery, statusFilter]);
+  }, [computedRequests, searchQuery, statusFilter, refMonthFilter]);
 
   // Selected patient data and registration links
   const selectedPatientData = useMemo(() => {
@@ -973,6 +1016,18 @@ function RelatoriosPage() {
         ? data.meses_referencia.join(", ")
         : null;
 
+      // Garantir que o mês de referência da Nota Fiscal fique gravado também em observacoes
+      const selectedTipoForSave = tiposDocumento.find((t: any) => t.id === data.tipo_documento_id);
+      const isNotaForSave = selectedTipoForSave?.nome?.toLowerCase().includes("nota fiscal");
+      let obsToSave = (data.observacoes || "").trim();
+      if (isNotaForSave && mesesStr) {
+        const refTag = `[Mês de Referência: ${mesesStr}]`;
+        const withoutOldRef = obsToSave
+          .replace(/\[M[eê]s(?:es)?\s+de\s+Refer[eê]ncia:[^\]]*\]/gi, "")
+          .trim();
+        obsToSave = withoutOldRef ? `${refTag}\n${withoutOldRef}` : refTag;
+      }
+
       const payload: any = {
         paciente_id: data.paciente_id,
         responsavel_nome: data.responsavel_nome,
@@ -985,7 +1040,7 @@ function RelatoriosPage() {
         data_solicitacao: data.data_solicitacao,
         data_limite: data.data_limite,
         data_entrega: data.data_entrega || null,
-        observacoes: data.observacoes || null,
+        observacoes: obsToSave || null,
         valor_total: data.valor_total ? Number(data.valor_total) : null,
         especialidades: data.especialidades || null,
       };
@@ -1269,9 +1324,11 @@ function RelatoriosPage() {
       "yyyy-MM"
     );
 
-    const parsedMonths = req.meses_referencia
-      ? req.meses_referencia.split(",").map((s: string) => s.trim()).filter(Boolean)
-      : [isNota ? prevMonthFromDate : (req.data_solicitacao ? req.data_solicitacao.substring(0, 7) : prevMonthFromDate)];
+    const extractedMonths = extractInvoiceRefMonths(req);
+    const parsedMonths =
+      extractedMonths.length > 0
+        ? extractedMonths
+        : [isNota ? prevMonthFromDate : (req.data_solicitacao ? req.data_solicitacao.substring(0, 7) : prevMonthFromDate)];
 
     initialEditMonthsRef.current = parsedMonths.join(",");
 
@@ -2139,6 +2196,25 @@ function RelatoriosPage() {
                   </SelectContent>
                 </Select>
               </div>
+
+              <div className="w-[190px]">
+                <Select
+                  value={refMonthFilter}
+                  onValueChange={(val: string) => setRefMonthFilter(val)}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Mês de referência" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="todos">Todos os meses</SelectItem>
+                    {availableMonths.map((m) => (
+                      <SelectItem key={m.value} value={m.value}>
+                        Ref: {m.yearMonth}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -2272,9 +2348,45 @@ function RelatoriosPage() {
                             </TableCell>
                             <TableCell className="font-medium">{pacienteNome}</TableCell>
                             <TableCell>
-                              <Badge variant="outline" className="font-normal border-primary/20 bg-primary/5 text-primary text-[11px] px-2 py-0.5 whitespace-nowrap">
-                                {docTipo}
-                              </Badge>
+                              <div className="flex flex-col items-start gap-1">
+                                <Badge variant="outline" className="font-normal border-primary/20 bg-primary/5 text-primary text-[11px] px-2 py-0.5 whitespace-nowrap">
+                                  {docTipo}
+                                </Badge>
+                                {(() => {
+                                  const isNf = docTipo.toLowerCase().includes("nota fiscal");
+                                  if (!isNf) return null;
+                                  const refMonths = extractInvoiceRefMonths(req);
+                                  const valorFmt =
+                                    req.valor_total !== null && req.valor_total !== undefined && Number(req.valor_total) > 0
+                                      ? new Intl.NumberFormat("pt-BR", {
+                                          style: "currency",
+                                          currency: "BRL",
+                                        }).format(Number(req.valor_total))
+                                      : null;
+                                  return (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {refMonths.length > 0 ? (
+                                        <span
+                                          className="inline-flex items-center gap-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap"
+                                          title={`Mês de referência da Nota Fiscal: ${refMonths.map(formatRefMonthShort).join(", ")}`}
+                                        >
+                                          <Calendar className="h-2.5 w-2.5 shrink-0" />
+                                          Ref: {refMonths.map(formatRefMonthShort).join(", ")}
+                                        </span>
+                                      ) : (
+                                        <span className="text-[10px] text-muted-foreground italic">
+                                          Ref: não informada
+                                        </span>
+                                      )}
+                                      {valorFmt && (
+                                        <span className="text-[10px] font-mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                          {valorFmt}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
+                              </div>
                             </TableCell>
                             <TableCell>
                               <div className="font-medium">{req.responsavel_nome || "—"}</div>
@@ -3724,12 +3836,23 @@ function RelatoriosPage() {
                             }}
                           />
                           <div className="truncate">
-                            <label
-                              htmlFor={`acc-chk-${req.id}`}
-                              className="font-semibold cursor-pointer truncate text-foreground block"
-                            >
-                              {req.paciente?.nome || "—"}
-                            </label>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <label
+                                htmlFor={`acc-chk-${req.id}`}
+                                className="font-semibold cursor-pointer truncate text-foreground"
+                              >
+                                {req.paciente?.nome || "—"}
+                              </label>
+                              {(() => {
+                                const refMonths = extractInvoiceRefMonths(req);
+                                if (refMonths.length === 0) return null;
+                                return (
+                                  <span className="inline-flex items-center rounded bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800 px-1.5 py-0 text-[10px] font-semibold shrink-0">
+                                    {refMonths.map(formatRefMonthShort).join(", ")}
+                                  </span>
+                                );
+                              })()}
+                            </div>
                             <span className="text-[11px] text-muted-foreground truncate block">
                               Resp: {req.responsavel_nome} {req.responsavel_cpf ? `(CPF: ${formatCPF(req.responsavel_cpf)})` : ""}
                             </span>
