@@ -71,6 +71,7 @@ import {
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { getDefaultRoomIdForProfessional, getDefaultRoomNameForProfessional } from "@/lib/defaultRooms";
+import { isProfActiveInPeriod } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/marcacao-em-massa")({
   component: MarcacaoEmMassaPage,
@@ -154,7 +155,7 @@ function MarcacaoEmMassaPage() {
   });
 
   // Carregar Profissionais
-  const { data: profissionais = [], isLoading: loadingProfissionais } = useQuery({
+  const { data: allProfissionais = [], isLoading: loadingProfissionais } = useQuery({
     queryKey: ["massa-profissionais"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -167,6 +168,16 @@ function MarcacaoEmMassaPage() {
     },
     staleTime: 5 * 60 * 1000,
   });
+
+  // Profissionais clínicos ativos (exclui equipe administrativa e profissionais inativos por ativo_ate)
+  const profissionais = useMemo(() => {
+    const selectedMonthStr = format(selectedMonthDate, "yyyy-MM");
+    const currentMonthStr = format(new Date(), "yyyy-MM");
+    const refMonthStr = selectedMonthStr > currentMonthStr ? selectedMonthStr : currentMonthStr;
+    return allProfissionais.filter((p: any) =>
+      isProfActiveInPeriod(p, refMonthStr, refMonthStr, false)
+    );
+  }, [allProfissionais, selectedMonthDate]);
 
   // Carregar Salas
   const { data: salas = [] } = useQuery({
