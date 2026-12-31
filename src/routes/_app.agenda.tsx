@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState, useEffect, memo } from "react";
+import { useMemo, useState, useEffect, useCallback, memo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -41,9 +41,11 @@ import {
   AlertCircle,
   DollarSign,
   CheckCircle2,
+  GripVertical,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PlanoAbaDialog } from "@/components/PlanoAbaDialog";
+import { CentralMarcacaoEmMassa } from "@/components/CentralMarcacaoEmMassa";
 import { addDays, addWeeks, endOfWeek, format, isSameDay, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn, isProfissionalAdmin } from "@/lib/utils";
@@ -147,9 +149,51 @@ function Agenda() {
   const [dialog, setDialog] = useState<{
     open: boolean;
     editing?: any;
-    defaults?: { date: Date; hour: number; minute?: number; professionalId?: string };
+    defaults?: {
+      date: Date;
+      hour: number;
+      minute?: number;
+      professionalId?: string;
+      patientId?: string;
+    };
   }>({ open: false });
   const [cancelTarget, setCancelTarget] = useState<any>(null);
+
+  const [showCentralMassa, setShowCentralMassa] = useState(false);
+
+  useEffect(() => {
+    const handleToggle = () => setShowCentralMassa((prev) => !prev);
+    window.addEventListener("agenda:toggle-central-massa", handleToggle);
+    return () => {
+      window.removeEventListener("agenda:toggle-central-massa", handleToggle);
+    };
+  }, []);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("agenda:central-massa-state", {
+        detail: { open: showCentralMassa },
+      }),
+    );
+  }, [showCentralMassa]);
+
+  useEffect(() => {
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent("agenda:central-massa-state", {
+          detail: { open: false },
+        }),
+      );
+    };
+  }, []);
+
+  const [sidebarPacSearch, setSidebarPacSearch] = useState("");
+  const [draggingPatient, setDraggingPatient] = useState<{
+    pacienteId: string;
+    pacienteNome: string;
+    profissionalId: string;
+  } | null>(null);
+  const [dragOverCellKey, setDragOverCellKey] = useState<string | null>(null);
 
   const [selectedProfs, setSelectedProfs] = useState<string[]>([]);
   const [profSearch, setProfSearch] = useState("");
@@ -357,6 +401,149 @@ function Agenda() {
     enabled: agIds.length > 0,
     staleTime: 30 * 1000,
   });
+
+  // Painel lateral de pacientes vinculados ao(s) profissional(is) filtrado(s)
+  const selectedProfsKey = useMemo(() => [...selectedProfs].sort().join(","), [selectedProfs]);
+  const { data: profSidebarLinks = [], isLoading: loadingProfPatients } = useQuery({
+    queryKey: ["agenda-prof-patients-sidebar", selectedProfsKey],
+    queryFn: async () => {
+      if (selectedProfs.length === 0) return [];
+      const { data, error } = await supabase
+        .from("paciente_profissional")
+        .select(
+          "profissional_id, paciente_id, pacientes!inner(id, nome, status, valor_mensal, cids_secundarios)",
+        )
+        .in("profissional_id", selectedProfs);
+      if (error) throw error;
+      return data ?? [];
+    },
+    enabled: selectedProfs.length > 0,
+    staleTime: 60 * 1000,
+  });
+
+  const selectedProfObjects = useMemo(() => {
+    if (!Array.isArray(profissionais) || selectedProfs.length === 0) return [];
+    return profissionais.filter((p: any) => selectedProfs.includes(p.id));
+  }, [profissionais, selectedProfs]);
+
+  const sidebarPatients = useMemo(() => {
+    const profMap = new Map<string, any>(
+      (Array.isArray(profissionais) ? profissionais : []).map((p: any) => [p.id, p]),
+    );
+    const byPacId = new Map<
+      string,
+      {
+        id: string;
+        nome: string;
+        valor_mensal: number | null;
+        cids_secundarios: string[];
+        profissional_id: string;
+        profNomes: string[];
+        especialidades: string[];
+      }
+    >();
+
+    for (const link of profSidebarLinks as any[]) {
+      const pac = link?.pacientes;
+      if (!pac || pac.status !== "ativo") continue;
+      const prof = profMap.get(link.profissional_id);
+      const profSpecs = prof?.especialidade
+        ? prof.especialidade
+            .split(",")
+            .map((s: string) => s.trim())
+            .filter(Boolean)
+        : [];
+      const pacSpecs = Array.isArray(pac.cids_secundarios)
+        ? pac.cids_secundarios.filter((s: any): s is string => typeof s === "string")
+        : [];
+      const matchedSpecs = pacSpecs.filter((s: string) =>
+        profSpecs.some((ps: string) => ps.toLowerCase() === s.toLowerCase()),
+      );
+
+      const existing = byPacId.get(pac.id);
+      if (existing) {
+        if (prof?.nome && !existing.profNomes.includes(prof.nome)) {
+          existing.profNomes.push(prof.nome);
+        }
+        for (const sp of matchedSpecs) {
+          if (!existing.especialidades.some((e) => e.toLowerCase() === sp.toLowerCase())) {
+            existing.especialidades.push(sp);
+          }
+        }
+      } else {
+        byPacId.set(pac.id, {
+          id: pac.id,
+          nome: pac.nome || "",
+          valor_mensal: pac.valor_mensal ?? null,
+          cids_secundarios: pacSpecs,
+          profissional_id: link.profissional_id,
+          profNomes: prof?.nome ? [prof.nome] : [],
+          especialidades: matchedSpecs.length > 0 ? matchedSpecs : pacSpecs,
+        });
+      }
+    }
+
+    const searchLower = normalizeString(sidebarPacSearch.trim());
+    let list = Array.from(byPacId.values());
+    if (searchLower) {
+      list = list.filter((p) => normalizeString(p.nome).includes(searchLower));
+    }
+    return list.sort((a, b) => a.nome.localeCompare(b.nome));
+  }, [profSidebarLinks, profissionais, sidebarPacSearch]);
+
+  const handleCellDragOver = useCallback((cellKey: string) => {
+    setDragOverCellKey(cellKey);
+  }, []);
+
+  const handleCellDragLeave = useCallback((cellKey: string) => {
+    setDragOverCellKey((prev) => (prev === cellKey ? null : prev));
+  }, []);
+
+  const handleCellDrop = useCallback(
+    (date: Date, slot: { hour: number; minute: number; label: string }, e: React.DragEvent) => {
+      let payload: { pacienteId: string; pacienteNome: string; profissionalId: string } | null =
+        null;
+      try {
+        const raw = e.dataTransfer.getData("application/x-agenda-patient");
+        if (raw) {
+          payload = JSON.parse(raw);
+        }
+      } catch {
+        payload = null;
+      }
+      if (!payload) {
+        payload = draggingPatient;
+      }
+
+      setDraggingPatient(null);
+      setDragOverCellKey(null);
+
+      if (!payload?.pacienteId || !payload?.profissionalId) return;
+
+      setDialog({
+        open: true,
+        defaults: {
+          date: new Date(date.getTime()),
+          hour: slot.hour,
+          minute: slot.minute,
+          professionalId: payload.profissionalId,
+          patientId: payload.pacienteId,
+        },
+      });
+    },
+    [draggingPatient],
+  );
+
+  if (showCentralMassa) {
+    return (
+      <CentralMarcacaoEmMassa
+        onBackToAgenda={() => {
+          setShowCentralMassa(false);
+          qc.invalidateQueries({ queryKey: ["ags"] });
+        }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -621,64 +808,193 @@ function Agenda() {
         </div>
       </div>
 
-      <Card className="relative overflow-hidden">
-        {fetchingAgs && (
-          <div className="absolute top-0 left-0 right-0 h-0.5 bg-primary/20 overflow-hidden z-30 pointer-events-none">
-            <div className="h-full bg-primary animate-pulse w-full" />
-          </div>
-        )}
-        <CardContent className="overflow-auto max-h-[calc(100dvh-180px)] md:max-h-[calc(100vh-220px)] p-0">
-          <div
-            className={cn(
-              "grid min-w-[650px] md:min-w-[800px] lg:min-w-0",
-              showSundayException
-                ? "grid-cols-[60px_repeat(7,minmax(0,1fr))]"
-                : "grid-cols-[60px_repeat(6,minmax(0,1fr))]",
-            )}
-          >
-            <div className="sticky top-0 z-20 border-b border-r bg-card p-2 text-xs font-medium text-muted-foreground"></div>
-            {days.map((d) => {
-              const isToday = isSameDay(d, new Date());
-              return (
-                <div
-                  key={d.toString()}
-                  className={cn(
-                    "sticky top-0 z-20 border-b border-r p-2 text-center text-xs font-medium bg-card",
-                    isToday && "text-primary font-semibold",
+      <div className="flex flex-col lg:flex-row gap-3 items-start">
+        <Card className="relative overflow-hidden flex-1 min-w-0 w-full">
+          {fetchingAgs && (
+            <div className="absolute top-0 left-0 right-0 h-0.5 bg-primary/20 overflow-hidden z-30 pointer-events-none">
+              <div className="h-full bg-primary animate-pulse w-full" />
+            </div>
+          )}
+          <CardContent className="overflow-auto max-h-[calc(100dvh-180px)] md:max-h-[calc(100vh-220px)] p-0">
+            <div
+              className={cn(
+                "grid min-w-[650px] md:min-w-[800px] lg:min-w-0",
+                showSundayException
+                  ? "grid-cols-[60px_repeat(7,minmax(0,1fr))]"
+                  : "grid-cols-[60px_repeat(6,minmax(0,1fr))]",
+              )}
+            >
+              <div className="sticky top-0 z-20 border-b border-r bg-card p-2 text-xs font-medium text-muted-foreground"></div>
+              {days.map((d) => {
+                const isToday = isSameDay(d, new Date());
+                return (
+                  <div
+                    key={d.toString()}
+                    className={cn(
+                      "sticky top-0 z-20 border-b border-r p-2 text-center text-xs font-medium bg-card",
+                      isToday && "text-primary font-semibold",
+                    )}
+                  >
+                    {isToday && (
+                      <div className="absolute inset-0 bg-primary/10 pointer-events-none" />
+                    )}
+                    <div className="relative z-10">{format(d, "EEE", { locale: ptBR })}</div>
+                    <div className="relative z-10 text-base text-foreground">{format(d, "d")}</div>
+                  </div>
+                );
+              })}
+              {TIME_SLOTS.map((slot) => (
+                <FragmentRow
+                  key={slot.label}
+                  slot={slot}
+                  days={days}
+                  ags={filteredAgs}
+                  paidFromDiretoriaIds={paidFromDiretoriaIds}
+                  activeDropCellKey={
+                    dragOverCellKey && dragOverCellKey.startsWith(slot.label + "|")
+                      ? dragOverCellKey
+                      : null
+                  }
+                  isDraggingPatient={Boolean(draggingPatient)}
+                  onCellDragOver={handleCellDragOver}
+                  onCellDragLeave={handleCellDragLeave}
+                  onCellDrop={handleCellDrop}
+                  onCellClick={(date: Date) =>
+                    setDialog({
+                      open: true,
+                      defaults: {
+                        date: new Date(date.getTime()),
+                        hour: slot.hour,
+                        minute: slot.minute,
+                        professionalId: selectedProfs.length === 1 ? selectedProfs[0] : undefined,
+                      },
+                    })
+                  }
+                  onEdit={(a: any) => setDialog({ open: true, editing: a })}
+                />
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        {selectedProfs.length > 0 && (
+          <Card className="w-full lg:w-[270px] xl:w-[290px] shrink-0 overflow-hidden flex flex-col max-h-[calc(100dvh-180px)] md:max-h-[calc(100vh-220px)] shadow-sm">
+            <div className="p-3 border-b bg-muted/30 space-y-2 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {selectedProfObjects.length === 1 && (
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: selectedProfObjects[0]?.cor || "var(--primary)",
+                      }}
+                    />
                   )}
-                >
-                  {isToday && (
-                    <div className="absolute inset-0 bg-primary/10 pointer-events-none" />
-                  )}
-                  <div className="relative z-10">{format(d, "EEE", { locale: ptBR })}</div>
-                  <div className="relative z-10 text-base text-foreground">{format(d, "d")}</div>
+                  <h3 className="text-xs font-semibold text-foreground truncate">
+                    {selectedProfObjects.length === 1
+                      ? selectedProfObjects[0]?.nome
+                      : `Pacientes (${selectedProfs.length} profs)`}
+                  </h3>
                 </div>
-              );
-            })}
-            {TIME_SLOTS.map((slot) => (
-              <FragmentRow
-                key={slot.label}
-                slot={slot}
-                days={days}
-                ags={filteredAgs}
-                paidFromDiretoriaIds={paidFromDiretoriaIds}
-                onCellClick={(date: Date) =>
-                  setDialog({
-                    open: true,
-                    defaults: {
-                      date: new Date(date.getTime()),
-                      hour: slot.hour,
-                      minute: slot.minute,
-                      professionalId: selectedProfs.length === 1 ? selectedProfs[0] : undefined,
-                    },
-                  })
-                }
-                onEdit={(a: any) => setDialog({ open: true, editing: a })}
-              />
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+                <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-semibold shrink-0">
+                  {sidebarPatients.length}
+                </Badge>
+              </div>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                Arraste um paciente até um horário na agenda para agendar.
+              </p>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                <Input
+                  value={sidebarPacSearch}
+                  onChange={(e) => setSidebarPacSearch(e.target.value)}
+                  placeholder="Filtrar paciente..."
+                  className="h-7 pl-7 text-xs bg-background"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-y-auto flex-1 p-2 space-y-1.5 scrollbar-thin">
+              {loadingProfPatients ? (
+                <div className="py-8 text-center text-xs text-muted-foreground">
+                  Carregando pacientes...
+                </div>
+              ) : sidebarPatients.length === 0 ? (
+                <div className="py-8 text-center text-xs text-muted-foreground px-2">
+                  Nenhum paciente ativo vinculado{sidebarPacSearch ? " para esta busca." : " a este profissional."}
+                </div>
+              ) : (
+                sidebarPatients.map((p) => {
+                  const isMensal = Boolean(p.valor_mensal && Number(p.valor_mensal) > 0);
+                  const isDraggingThis = draggingPatient?.pacienteId === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      draggable
+                      onDragStart={(e) => {
+                        const payload = {
+                          pacienteId: p.id,
+                          pacienteNome: p.nome,
+                          profissionalId: p.profissional_id,
+                        };
+                        e.dataTransfer.setData(
+                          "application/x-agenda-patient",
+                          JSON.stringify(payload),
+                        );
+                        e.dataTransfer.setData("text/plain", p.nome);
+                        e.dataTransfer.effectAllowed = "copy";
+                        setDraggingPatient(payload);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingPatient(null);
+                        setDragOverCellKey(null);
+                      }}
+                      className={cn(
+                        "flex items-start gap-2 rounded-md border bg-card p-2 cursor-grab active:cursor-grabbing transition-all hover:border-primary/60 hover:bg-primary/5 select-none shadow-2xs",
+                        isDraggingThis && "opacity-50 ring-2 ring-primary",
+                      )}
+                      title="Arraste para um horário na agenda"
+                    >
+                      <GripVertical className="h-4 w-4 text-muted-foreground/70 shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-xs font-medium text-foreground leading-tight truncate">
+                          {p.nome}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "h-4 px-1 text-[8px] font-semibold shrink-0",
+                              isMensal
+                                ? "border-purple-200 text-purple-700 bg-purple-50/70 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800"
+                                : "border-sky-200 text-sky-700 bg-sky-50/70 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800",
+                            )}
+                          >
+                            {isMensal ? "Mensal" : "Por Sessão"}
+                          </Badge>
+                          {p.especialidades.slice(0, 2).map((spec) => (
+                            <span
+                              key={spec}
+                              className="text-[9px] font-medium text-primary truncate max-w-[110px]"
+                            >
+                              {spec}
+                            </span>
+                          ))}
+                        </div>
+                        {selectedProfs.length > 1 && p.profNomes.length > 0 && (
+                          <div className="text-[9px] text-muted-foreground truncate">
+                            {p.profNomes.join(", ")}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </Card>
+        )}
+      </div>
 
       <Dialog open={dialog.open} onOpenChange={(o) => setDialog({ open: o })}>
         {dialog.open && (
@@ -885,7 +1201,19 @@ const syncAgendamentoFinanceiro = async (
 };
 
 const FragmentRow = memo(
-  function FragmentRow({ slot, days, ags, paidFromDiretoriaIds, onCellClick, onEdit }: any) {
+  function FragmentRow({
+    slot,
+    days,
+    ags,
+    paidFromDiretoriaIds,
+    activeDropCellKey,
+    isDraggingPatient,
+    onCellDragOver,
+    onCellDragLeave,
+    onCellDrop,
+    onCellClick,
+    onEdit,
+  }: any) {
     return (
       <>
         <div className="border-b border-r p-1 text-right text-xs text-muted-foreground">
@@ -901,11 +1229,37 @@ const FragmentRow = memo(
                 return hour === slot.hour && (slot.minute === 0 ? minute < 30 : minute >= 30);
               })
             : [];
+          const cellKey = `${slot.label}|${format(d, "yyyy-MM-dd")}`;
+          const isDropTarget = activeDropCellKey === cellKey;
           return (
             <div
               key={d.toString() + slot.label}
-              className="group relative min-h-[48px] border-b border-r p-1 hover:bg-muted/10 transition-colors"
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+                if (!isDropTarget) onCellDragOver?.(cellKey);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  onCellDragLeave?.(cellKey);
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onCellDrop?.(d, slot, e);
+              }}
+              className={cn(
+                "group relative min-h-[48px] border-b border-r p-1 hover:bg-muted/10 transition-colors",
+                isDraggingPatient && !isDropTarget && "hover:bg-primary/5",
+                isDropTarget && "bg-primary/15 ring-2 ring-inset ring-primary/70",
+              )}
             >
+              {isDropTarget && (
+                <div className="pointer-events-none mb-1 flex items-center justify-center rounded border border-dashed border-primary bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                  Soltar aqui
+                </div>
+              )}
               <button
                 type="button"
                 onClick={(e) => {
@@ -1087,7 +1441,9 @@ const FragmentRow = memo(
       prevProps.slot === nextProps.slot &&
       prevProps.ags === nextProps.ags &&
       prevProps.days === nextProps.days &&
-      prevProps.paidFromDiretoriaIds === nextProps.paidFromDiretoriaIds
+      prevProps.paidFromDiretoriaIds === nextProps.paidFromDiretoriaIds &&
+      prevProps.activeDropCellKey === nextProps.activeDropCellKey &&
+      prevProps.isDraggingPatient === nextProps.isDraggingPatient
     );
   }
 );
@@ -1119,8 +1475,13 @@ function AgendamentoDialog({
   const initialStart =
     editing && editing.data_inicio
       ? safeFormatDate(editing.data_inicio, "yyyy-MM-dd'T'HH:mm")
-      : defaults
-        ? format(new Date(defaults.date.setHours(defaults.hour, defaults.minute ?? 0, 0, 0)), "yyyy-MM-dd'T'HH:mm")
+      : defaults?.date
+        ? format(
+            new Date(
+              new Date(defaults.date).setHours(defaults.hour ?? 8, defaults.minute ?? 0, 0, 0),
+            ),
+            "yyyy-MM-dd'T'HH:mm",
+          )
         : format(new Date(), "yyyy-MM-dd'T'HH:mm");
   const initialEnd =
     editing && editing.data_fim
@@ -1174,7 +1535,7 @@ function AgendamentoDialog({
   const initialProfId = editing?.profissional_id ?? defaults?.professionalId ?? "";
 
   const [form, setForm] = useState({
-    paciente_id: editing?.paciente_id ?? "",
+    paciente_id: editing?.paciente_id ?? defaults?.patientId ?? "",
     profissional_id: initialProfId,
     servico_id: editing?.servico_id ?? "",
     data_inicio: initialStart,
@@ -1528,6 +1889,41 @@ Fico à disposição para qualquer dúvida!`;
       }
     }
   }, [professionalSpecialtiesKey, selectedSpecialty]);
+
+  // Ao arrastar um paciente para a agenda, pré-selecionar a especialidade compatível automaticamente
+  useEffect(() => {
+    if (
+      !editing &&
+      !selectedSpecialty &&
+      form.paciente_id &&
+      form.profissional_id &&
+      Array.isArray(pacientes) &&
+      pacientes.length > 0 &&
+      Array.isArray(profissionais) &&
+      profissionais.length > 0
+    ) {
+      const pac = pacientes.find((p: any) => p.id === form.paciente_id);
+      const prof = profissionais.find((p: any) => p.id === form.profissional_id);
+      if (!pac || !prof) return;
+      const profSpecs = prof.especialidade
+        ? prof.especialidade
+            .split(",")
+            .map((s: string) => s.trim())
+            .filter(Boolean)
+        : [];
+      const pacSpecs = Array.isArray(pac.cids_secundarios)
+        ? pac.cids_secundarios.filter((s: any): s is string => typeof s === "string")
+        : [];
+      const matched = profSpecs.filter((ps: string) =>
+        pacSpecs.some((s: string) => s.toLowerCase() === ps.toLowerCase()),
+      );
+      if (matched.length === 1) {
+        setSelectedSpecialty(matched[0]);
+      } else if (matched.length === 0 && profSpecs.length === 1) {
+        setSelectedSpecialty(profSpecs[0]);
+      }
+    }
+  }, [editing, selectedSpecialty, form.paciente_id, form.profissional_id, pacientes, profissionais]);
 
   useEffect(() => {
     if (selectedPaciente) {

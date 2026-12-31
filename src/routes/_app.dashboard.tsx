@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Calendar, Users, Stethoscope, CheckCircle2, Clock, XCircle, DoorOpen, DoorClosed, Cake, Gift, CalendarPlus } from "lucide-react";
+import { Calendar, Users, Stethoscope, CheckCircle2, Clock, XCircle, DoorOpen, DoorClosed, Cake, Gift } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { format } from "date-fns";
@@ -191,15 +191,6 @@ function Dashboard() {
           </p>
           <h2 className="text-2xl font-semibold">Visão geral</h2>
         </div>
-        <Button
-          asChild
-          size="default"
-          className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm font-medium"
-        >
-          <Link to="/marcacao-em-massa" target="_blank" rel="noopener noreferrer">
-            <CalendarPlus className="h-4 w-4" /> Central de Marcação em Massa
-          </Link>
-        </Button>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
