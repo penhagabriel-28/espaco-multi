@@ -2358,4 +2358,4 @@ export function CentralMarcacaoEmMassa({
   );
 }
 
-export default MarcacaoEmMassaPage;
+export default CentralMarcacaoEmMassa;
