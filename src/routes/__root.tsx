@@ -6,6 +6,7 @@ import {
   useRouter,
   HeadContent,
   Scripts,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -13,6 +14,54 @@ import { Loader2 } from "lucide-react";
 import appCss from "../styles.css?url";
 import { AuthProvider } from "@/hooks/useAuth";
 import { Toaster } from "@/components/ui/sonner";
+
+function forceHardReload(clearLocks = false) {
+  if (typeof window === "undefined") return;
+  try {
+    if (clearLocks) {
+      const toRemove: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (
+          k &&
+          (k === "last_vite_preload_reload" ||
+            k.startsWith("last_chunk_reload_") ||
+            k.startsWith("tanstack_router_reload:"))
+        ) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach((k) => sessionStorage.removeItem(k));
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  const doNavigate = () => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("_v", String(Date.now()));
+      window.location.replace(url.toString());
+    } catch {
+      window.location.reload();
+    }
+  };
+
+  try {
+    if ("caches" in window && typeof window.caches?.keys === "function") {
+      window.caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k))))
+        .catch(() => {})
+        .finally(doNavigate);
+      return;
+    }
+  } catch {
+    // ignore cache API errors
+  }
+
+  doNavigate();
+}
 
 // Auto-recover from Vite deployment chunk skew without swallowing the error as undefined
 if (typeof window !== "undefined") {
@@ -23,10 +72,10 @@ if (typeof window !== "undefined") {
       const now = Date.now();
       if (!lastReload || now - parseInt(lastReload, 10) > 10000) {
         sessionStorage.setItem(key, now.toString());
-        window.location.reload();
+        forceHardReload(false);
       }
     } catch {
-      window.location.reload();
+      forceHardReload(false);
     }
   });
 }
@@ -53,19 +102,21 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error("Router error:", error);
   const router = useRouter();
   const [isAutoReloading, setIsAutoReloading] = useState(false);
 
+  const errorMessage = error instanceof Error ? error.message : String(error ?? "");
+
   const isDynamicImportError =
-    error?.message?.includes("Failed to fetch dynamically imported module") ||
-    error?.message?.includes("error loading dynamically imported module") ||
-    error?.message?.includes("Importing a module script failed") ||
-    error?.message?.includes("Loading chunk") ||
-    error?.message?.includes("dynamically imported module") ||
-    error?.message?.includes("reading 'component'") ||
-    error?.message?.includes("reading 'default'");
+    errorMessage.includes("Failed to fetch dynamically imported module") ||
+    errorMessage.includes("error loading dynamically imported module") ||
+    errorMessage.includes("Importing a module script failed") ||
+    errorMessage.includes("Loading chunk") ||
+    errorMessage.includes("dynamically imported module") ||
+    errorMessage.includes("reading 'component'") ||
+    errorMessage.includes("reading 'default'");
 
   useEffect(() => {
     if (isDynamicImportError && typeof window !== "undefined") {
@@ -77,11 +128,11 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
         if (!lastReload || now - parseInt(lastReload, 10) > 10000) {
           setIsAutoReloading(true);
           sessionStorage.setItem(key, now.toString());
-          window.location.reload();
+          forceHardReload(false);
         }
       } catch {
         setIsAutoReloading(true);
-        window.location.reload();
+        forceHardReload(false);
       }
     }
   }, [isDynamicImportError]);
@@ -102,17 +153,27 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
               : "O sistema recebeu uma atualização recente. Clique no botão abaixo para recarregar com a versão mais atualizada."
             : "Algo deu errado ao processar a página."}
         </p>
-        {!isDynamicImportError && error?.message && (
+        {!isDynamicImportError && errorMessage && (
           <div className="text-left bg-muted/70 p-3 rounded-lg border border-border text-xs font-mono text-destructive break-words max-h-40 overflow-auto">
-            {error.message}
+            {errorMessage}
           </div>
+        )}
+        {isDynamicImportError && !isAutoReloading && errorMessage && (
+          <details className="text-left text-xs text-muted-foreground">
+            <summary className="cursor-pointer select-none text-center hover:text-foreground">
+              Detalhes técnicos
+            </summary>
+            <div className="mt-2 bg-muted/70 p-3 rounded-lg border border-border font-mono text-destructive break-words max-h-40 overflow-auto">
+              {errorMessage}
+            </div>
+          </details>
         )}
         {(!isDynamicImportError || !isAutoReloading) && (
           <div className="flex justify-center gap-2 pt-2">
             <button
               onClick={() => {
                 if (isDynamicImportError) {
-                  window.location.reload();
+                  forceHardReload(true);
                 } else {
                   router.invalidate();
                   reset();
@@ -222,6 +283,20 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("_v")) {
+        url.searchParams.delete("_v");
+        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // ignore URL errors
+    }
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
