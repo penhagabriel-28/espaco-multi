@@ -395,16 +395,18 @@ function FrequenciaPage() {
   const hasCompleteDates = isDateInputComplete(inicio) && isDateInputComplete(fim);
 
   // Fetch Appointments (Lightweight payload without heavy Base64 signature strings)
+  // Filtering by selectedPacs / selectedProfs happens instantaneously in memory via filteredAgendamentos
   const { data: agendamentos = [], isLoading: loadingAgs, isFetching: fetchingAgs } = useQuery({
-    queryKey: ["freq-agendamentos", inicio, fim, selectedPacs, selectedProfs],
+    queryKey: ["freq-agendamentos", inicio, fim],
     enabled: hasCompleteDates,
-    staleTime: 30 * 1000,
+    staleTime: 2 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
     placeholderData: (prev: any) => prev,
     queryFn: async () => {
       if (inicio > fim) return [];
 
       const fetchPage = async (from: number, to: number) => {
-        let query = supabase
+        const { data, error } = await supabase
           .from("agendamentos")
           .select(`
             id,
@@ -434,16 +436,7 @@ function FrequenciaPage() {
             )
           `)
           .gte("data_inicio", `${inicio}T00:00:00`)
-          .lte("data_inicio", `${fim}T23:59:59`);
-
-        if (selectedPacs.length > 0) {
-          query = query.in("paciente_id", selectedPacs);
-        }
-        if (selectedProfs.length > 0) {
-          query = query.in("profissional_id", selectedProfs);
-        }
-
-        const { data, error } = await query
+          .lte("data_inicio", `${fim}T23:59:59`)
           .order("data_inicio", { ascending: true })
           .range(from, to);
         if (error) throw error;
@@ -714,11 +707,31 @@ function FrequenciaPage() {
 
   const invalidateSessionQueries = () => {
     qc.invalidateQueries({ queryKey: ["freq-agendamentos"] });
+    qc.invalidateQueries({ queryKey: ["ags"] });
+    qc.invalidateQueries({ queryKey: ["agenda-faturas-pagas-semana"] });
     qc.invalidateQueries({ queryKey: ["agendamentos"] });
     qc.invalidateQueries({ queryKey: ["paciente-ags"] });
     qc.invalidateQueries({ queryKey: ["paciente"] });
     qc.invalidateQueries({ queryKey: ["faturas"] });
     qc.invalidateQueries({ queryKey: ["dir-faturas"] });
+  };
+
+  const optimisticPatchStatus = (idSet: Set<string>, newStatus: string) => {
+    const patchList = (old: any) => {
+      if (!Array.isArray(old)) return old;
+      return old.map((a: any) => (idSet.has(a.id) ? { ...a, status: newStatus } : a));
+    };
+    qc.setQueriesData({ queryKey: ["freq-agendamentos"] }, patchList);
+    qc.setQueriesData({ queryKey: ["ags"] }, patchList);
+  };
+
+  const optimisticRemoveSessions = (idSet: Set<string>) => {
+    const filterList = (old: any) => {
+      if (!Array.isArray(old)) return old;
+      return old.filter((a: any) => !idSet.has(a.id));
+    };
+    qc.setQueriesData({ queryKey: ["freq-agendamentos"] }, filterList);
+    qc.setQueriesData({ queryKey: ["ags"] }, filterList);
   };
 
   // Delete Agenda Session (Appointment) Mutation
@@ -731,14 +744,32 @@ function FrequenciaPage() {
       if (error) throw error;
       return agId;
     },
-    onSuccess: (agId) => {
+    onMutate: async (agId: string) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ["freq-agendamentos"] }),
+        qc.cancelQueries({ queryKey: ["ags"] }),
+      ]);
+      const previousFreq = qc.getQueriesData<any[]>({ queryKey: ["freq-agendamentos"] });
+      const previousAgs = qc.getQueriesData<any[]>({ queryKey: ["ags"] });
+      optimisticRemoveSessions(new Set([agId]));
       setSelectedSessionIds((prev) => prev.filter((id) => id !== agId));
-      invalidateSessionQueries();
+      return { previousFreq, previousAgs };
+    },
+    onSuccess: () => {
       toast.success("Sessão excluída com sucesso!");
     },
-    onError: (err: any) => {
+    onError: (err: any, _vars, context) => {
+      if (context?.previousFreq) {
+        context.previousFreq.forEach(([key, data]) => qc.setQueryData(key, data));
+      }
+      if (context?.previousAgs) {
+        context.previousAgs.forEach(([key, data]) => qc.setQueryData(key, data));
+      }
       console.error(err);
       toast.error("Erro ao excluir sessão: " + err.message);
+    },
+    onSettled: () => {
+      invalidateSessionQueries();
     },
   });
 
@@ -746,29 +777,52 @@ function FrequenciaPage() {
   const bulkDeleteAgendamentosMutation = useMutation({
     mutationFn: async (agIds: string[]) => {
       if (agIds.length === 0) return 0;
+      const chunks: string[][] = [];
       for (let i = 0; i < agIds.length; i += BULK_CHUNK_SIZE) {
-        const chunk = agIds.slice(i, i + BULK_CHUNK_SIZE);
-        const { error } = await supabase
-          .from("agendamentos")
-          .delete()
-          .in("id", chunk);
-        if (error) throw error;
+        chunks.push(agIds.slice(i, i + BULK_CHUNK_SIZE));
       }
+      await Promise.all(
+        chunks.map(async (chunk) => {
+          const { error } = await supabase
+            .from("agendamentos")
+            .delete()
+            .in("id", chunk);
+          if (error) throw error;
+        })
+      );
       return agIds.length;
     },
-    onSuccess: (count) => {
+    onMutate: async (agIds: string[]) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ["freq-agendamentos"] }),
+        qc.cancelQueries({ queryKey: ["ags"] }),
+      ]);
+      const previousFreq = qc.getQueriesData<any[]>({ queryKey: ["freq-agendamentos"] });
+      const previousAgs = qc.getQueriesData<any[]>({ queryKey: ["ags"] });
+      optimisticRemoveSessions(new Set(agIds));
       setSelectedSessionIds([]);
       setBulkDeleteConfirmOpen(false);
-      invalidateSessionQueries();
+      return { previousFreq, previousAgs };
+    },
+    onSuccess: (count) => {
       toast.success(
         count === 1
           ? "1 sessão excluída com sucesso!"
           : `${count} sessões excluídas com sucesso!`
       );
     },
-    onError: (err: any) => {
+    onError: (err: any, _vars, context) => {
+      if (context?.previousFreq) {
+        context.previousFreq.forEach(([key, data]) => qc.setQueryData(key, data));
+      }
+      if (context?.previousAgs) {
+        context.previousAgs.forEach(([key, data]) => qc.setQueryData(key, data));
+      }
       console.error(err);
       toast.error("Erro ao excluir sessões selecionadas: " + err.message);
+    },
+    onSettled: () => {
+      invalidateSessionQueries();
     },
   });
 
@@ -782,13 +836,31 @@ function FrequenciaPage() {
       if (error) throw error;
       return { agId, status };
     },
+    onMutate: async ({ agId, status }: { agId: string; status: string }) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ["freq-agendamentos"] }),
+        qc.cancelQueries({ queryKey: ["ags"] }),
+      ]);
+      const previousFreq = qc.getQueriesData<any[]>({ queryKey: ["freq-agendamentos"] });
+      const previousAgs = qc.getQueriesData<any[]>({ queryKey: ["ags"] });
+      optimisticPatchStatus(new Set([agId]), status);
+      return { previousFreq, previousAgs };
+    },
     onSuccess: ({ status }) => {
       toast.success(`Status da sessão atualizado para "${STATUS_LABEL[status] || status}"`);
-      invalidateSessionQueries();
     },
-    onError: (err: any) => {
+    onError: (err: any, _vars, context) => {
+      if (context?.previousFreq) {
+        context.previousFreq.forEach(([key, data]) => qc.setQueryData(key, data));
+      }
+      if (context?.previousAgs) {
+        context.previousAgs.forEach(([key, data]) => qc.setQueryData(key, data));
+      }
       console.error(err);
       toast.error("Erro ao atualizar status: " + err.message);
+    },
+    onSettled: () => {
+      invalidateSessionQueries();
     },
   });
 
@@ -796,29 +868,52 @@ function FrequenciaPage() {
   const bulkUpdateStatusMutation = useMutation({
     mutationFn: async ({ agIds, status }: { agIds: string[]; status: string }) => {
       if (agIds.length === 0) return { count: 0, status };
+      const chunks: string[][] = [];
       for (let i = 0; i < agIds.length; i += BULK_CHUNK_SIZE) {
-        const chunk = agIds.slice(i, i + BULK_CHUNK_SIZE);
-        const { error } = await supabase
-          .from("agendamentos")
-          .update({ status } as any)
-          .in("id", chunk);
-        if (error) throw error;
+        chunks.push(agIds.slice(i, i + BULK_CHUNK_SIZE));
       }
+      await Promise.all(
+        chunks.map(async (chunk) => {
+          const { error } = await supabase
+            .from("agendamentos")
+            .update({ status } as any)
+            .in("id", chunk);
+          if (error) throw error;
+        })
+      );
       return { count: agIds.length, status };
     },
-    onSuccess: ({ count, status }) => {
+    onMutate: async ({ agIds, status }: { agIds: string[]; status: string }) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ["freq-agendamentos"] }),
+        qc.cancelQueries({ queryKey: ["ags"] }),
+      ]);
+      const previousFreq = qc.getQueriesData<any[]>({ queryKey: ["freq-agendamentos"] });
+      const previousAgs = qc.getQueriesData<any[]>({ queryKey: ["ags"] });
+      optimisticPatchStatus(new Set(agIds), status);
       setSelectedSessionIds([]);
       setBulkStatus("");
-      invalidateSessionQueries();
+      return { previousFreq, previousAgs };
+    },
+    onSuccess: ({ count, status }) => {
       toast.success(
         count === 1
           ? `Status de 1 sessão atualizado para "${STATUS_LABEL[status] || status}"!`
           : `Status de ${count} sessões atualizado para "${STATUS_LABEL[status] || status}"!`
       );
     },
-    onError: (err: any) => {
+    onError: (err: any, _vars, context) => {
+      if (context?.previousFreq) {
+        context.previousFreq.forEach(([key, data]) => qc.setQueryData(key, data));
+      }
+      if (context?.previousAgs) {
+        context.previousAgs.forEach(([key, data]) => qc.setQueryData(key, data));
+      }
       console.error(err);
       toast.error("Erro ao atualizar status das sessões: " + err.message);
+    },
+    onSettled: () => {
+      invalidateSessionQueries();
     },
   });
 

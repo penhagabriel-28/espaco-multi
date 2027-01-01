@@ -1,10 +1,9 @@
 import { createFileRoute, Navigate, Outlet, useRouterState, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
-import { Calendar, CalendarPlus, Lock } from "lucide-react";
+import { Calendar, Lock } from "lucide-react";
 
 export const Route = createFileRoute("/_app")({
   component: AppLayout,
@@ -24,24 +23,6 @@ const titles: Record<string, string> = {
 function AppLayout() {
   const { session, loading } = useAuth();
   const path = useRouterState({ select: (r) => r.location.pathname });
-  const [centralMassaOpen, setCentralMassaOpen] = useState(false);
-
-  useEffect(() => {
-    if (path !== "/agenda") {
-      setCentralMassaOpen(false);
-    }
-  }, [path]);
-
-  useEffect(() => {
-    const handleCentralMassaState = (e: Event) => {
-      const detail = (e as CustomEvent<{ open?: boolean }>).detail;
-      setCentralMassaOpen(Boolean(detail?.open));
-    };
-    window.addEventListener("agenda:central-massa-state", handleCentralMassaState);
-    return () => {
-      window.removeEventListener("agenda:central-massa-state", handleCentralMassaState);
-    };
-  }, []);
 
   const title =
     Object.entries(titles).find(([k]) => path === k || path.startsWith(k + "/"))?.[1] ?? "";
@@ -86,24 +67,7 @@ function AppLayout() {
                   <Lock className="h-4 w-4" /> Bloquear Acesso
                 </Button>
               )}
-              {path === "/agenda" ? (
-                <Button
-                  size="sm"
-                  variant={centralMassaOpen ? "outline" : "default"}
-                  className="gap-1.5"
-                  onClick={() => window.dispatchEvent(new CustomEvent("agenda:toggle-central-massa"))}
-                >
-                  {centralMassaOpen ? (
-                    <>
-                      <Calendar className="h-4 w-4" /> Voltar para Agenda
-                    </>
-                  ) : (
-                    <>
-                      <CalendarPlus className="h-4 w-4" /> Central de Marcação em Massa
-                    </>
-                  )}
-                </Button>
-              ) : (
+              {path !== "/agenda" && (
                 <Button asChild size="sm" className="gap-1.5">
                   <Link to="/agenda">
                     <Calendar className="h-4 w-4" /> Acessar Agenda

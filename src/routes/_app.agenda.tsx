@@ -45,7 +45,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { PlanoAbaDialog } from "@/components/PlanoAbaDialog";
-import { CentralMarcacaoEmMassa } from "@/components/CentralMarcacaoEmMassa";
 import { addDays, addWeeks, endOfWeek, format, isSameDay, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn, isProfissionalAdmin } from "@/lib/utils";
@@ -104,6 +103,15 @@ function Agenda() {
   const qc = useQueryClient();
 
   useEffect(() => {
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleInvalidate = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        qc.invalidateQueries({ queryKey: ["ags"] });
+        qc.invalidateQueries({ queryKey: ["agenda-faturas-pagas-semana"] });
+      }, 350);
+    };
+
     const channelId = `agendamentos-realtime-${Math.random().toString(36).substring(2, 9)}`;
     const channel = supabase
       .channel(channelId)
@@ -114,10 +122,7 @@ function Agenda() {
           schema: "public",
           table: "agendamentos",
         },
-        () => {
-          qc.invalidateQueries({ queryKey: ["ags"] });
-          qc.invalidateQueries({ queryKey: ["agenda-faturas-pagas-semana"] });
-        }
+        scheduleInvalidate
       )
       .on(
         "postgres_changes",
@@ -126,14 +131,12 @@ function Agenda() {
           schema: "public",
           table: "faturas",
         },
-        () => {
-          qc.invalidateQueries({ queryKey: ["agenda-faturas-pagas-semana"] });
-          qc.invalidateQueries({ queryKey: ["ags"] });
-        }
+        scheduleInvalidate
       )
       .subscribe();
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       void supabase.removeChannel(channel);
     };
   }, [qc]);
@@ -158,34 +161,6 @@ function Agenda() {
     };
   }>({ open: false });
   const [cancelTarget, setCancelTarget] = useState<any>(null);
-
-  const [showCentralMassa, setShowCentralMassa] = useState(false);
-
-  useEffect(() => {
-    const handleToggle = () => setShowCentralMassa((prev) => !prev);
-    window.addEventListener("agenda:toggle-central-massa", handleToggle);
-    return () => {
-      window.removeEventListener("agenda:toggle-central-massa", handleToggle);
-    };
-  }, []);
-
-  useEffect(() => {
-    window.dispatchEvent(
-      new CustomEvent("agenda:central-massa-state", {
-        detail: { open: showCentralMassa },
-      }),
-    );
-  }, [showCentralMassa]);
-
-  useEffect(() => {
-    return () => {
-      window.dispatchEvent(
-        new CustomEvent("agenda:central-massa-state", {
-          detail: { open: false },
-        }),
-      );
-    };
-  }, []);
 
   const [sidebarPacSearch, setSidebarPacSearch] = useState("");
   const [draggingPatient, setDraggingPatient] = useState<{
@@ -309,62 +284,82 @@ function Agenda() {
       normalizeString(p.nome || "").includes(searchLower)
     );
   }, [sortedPacientesList, pacSearch]);
+  const fetchAgendaWeek = useCallback(async (startDate: Date) => {
+    const endDate = endOfWeek(startDate, { weekStartsOn: 1 });
+    const { data, error } = await supabase
+      .from("agendamentos")
+      .select(`
+        id,
+        paciente_id,
+        profissional_id,
+        servico_id,
+        sala_id,
+        data_inicio,
+        data_fim,
+        status,
+        observacoes,
+        created_at,
+        updated_at,
+        recorrencia,
+        recorrencia_grupo,
+        motivo_cancelamento,
+        plano_aba,
+        pacientes (
+          id,
+          nome,
+          cids_secundarios,
+          valor_mensal,
+          tipo_atendimento
+        ),
+        profissionais (
+          id,
+          nome,
+          cor,
+          especialidade
+        ),
+        servicos (
+          id,
+          nome
+        ),
+        salas (
+          id,
+          nome
+        )
+      `)
+      .gte("data_inicio", startDate.toISOString())
+      .lt("data_inicio", addDays(endDate, 1).toISOString())
+      .order("data_inicio");
+    if (error) throw error;
+    return data ?? [];
+  }, []);
+
   const {
     data: ags = [],
     isLoading: loadingAgs,
     isFetching: fetchingAgs,
   } = useQuery({
     queryKey: ["ags", weekStart.toISOString()],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("agendamentos")
-        .select(`
-          id,
-          paciente_id,
-          profissional_id,
-          servico_id,
-          sala_id,
-          data_inicio,
-          data_fim,
-          status,
-          observacoes,
-          created_at,
-          updated_at,
-          recorrencia,
-          recorrencia_grupo,
-          motivo_cancelamento,
-          plano_aba,
-          pacientes (
-            id,
-            nome,
-            cids_secundarios,
-            valor_mensal,
-            tipo_atendimento
-          ),
-          profissionais (
-            id,
-            nome,
-            cor,
-            especialidade
-          ),
-          servicos (
-            id,
-            nome
-          ),
-          salas (
-            id,
-            nome
-          )
-        `)
-        .gte("data_inicio", weekStart.toISOString())
-        .lt("data_inicio", addDays(weekEnd, 1).toISOString())
-        .order("data_inicio");
-      if (error) throw error;
-      return data ?? [];
-    },
-    staleTime: 60 * 1000,
+    queryFn: () => fetchAgendaWeek(weekStart),
+    staleTime: 2 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
     placeholderData: (prev: any) => prev,
   });
+
+  // Prefetch silencioso das semanas anterior e seguinte para navegação instantânea
+  useEffect(() => {
+    const prevWeek = addWeeks(weekStart, -1);
+    const nextWeek = addWeeks(weekStart, 1);
+    void qc.prefetchQuery({
+      queryKey: ["ags", prevWeek.toISOString()],
+      queryFn: () => fetchAgendaWeek(prevWeek),
+      staleTime: 2 * 60 * 1000,
+    });
+    void qc.prefetchQuery({
+      queryKey: ["ags", nextWeek.toISOString()],
+      queryFn: () => fetchAgendaWeek(nextWeek),
+      staleTime: 2 * 60 * 1000,
+    });
+  }, [weekStart, qc, fetchAgendaWeek]);
 
   const filteredAgs = useMemo(() => {
     let result = Array.isArray(ags) ? ags : [];
@@ -533,17 +528,6 @@ function Agenda() {
     },
     [draggingPatient],
   );
-
-  if (showCentralMassa) {
-    return (
-      <CentralMarcacaoEmMassa
-        onBackToAgenda={() => {
-          setShowCentralMassa(false);
-          qc.invalidateQueries({ queryKey: ["ags"] });
-        }}
-      />
-    );
-  }
 
   return (
     <div className="space-y-4">
@@ -788,23 +772,6 @@ function Agenda() {
               </div>
             </PopoverContent>
           </Popover>
-
-          {/* New Appointment Button */}
-          <Button
-            size="sm"
-            className="h-8 text-xs font-semibold gap-1.5 ml-auto sm:ml-2 shadow-sm transition-all"
-            onClick={() =>
-              setDialog({
-                open: true,
-                defaults: {
-                  professionalId: selectedProfs.length === 1 ? selectedProfs[0] : undefined,
-                },
-              })
-            }
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Novo<span className="hidden min-[380px]:inline"> agendamento</span></span>
-          </Button>
         </div>
       </div>
 
@@ -1559,9 +1526,9 @@ function AgendamentoDialog({
   const [apoioFrequencia, setApoioFrequencia] = useState<string>('2x');
   const [apoioValorPersonalizado, setApoioValorPersonalizado] = useState<string>('');
 
-  const [feriasFieldsOpen, setFeriasFieldsOpen] = useState(false);
-  const [feriasStart, setFeriasStart] = useState("");
-  const [feriasEnd, setFeriasEnd] = useState("");
+  const [feriasFieldsOpen, setFeriasFieldsOpen] = useState(initialStatus === "ferias");
+  const [feriasStart, setFeriasStart] = useState(defaultDateStr);
+  const [feriasEnd, setFeriasEnd] = useState(defaultDateStr);
 
   const applyPatientFeriasMutation = useMutation({
     mutationFn: async () => {
@@ -1577,17 +1544,59 @@ function AgendamentoDialog({
         .eq("paciente_id", form.paciente_id)
         .gte("data_inicio", startIso)
         .lte("data_inicio", endIso);
-      
+
       if (error) throw error;
+    },
+    onMutate: async () => {
+      if (!form.paciente_id || !feriasStart || !feriasEnd) return;
+      const startMs = new Date(feriasStart + "T00:00:00").getTime();
+      const endMs = new Date(feriasEnd + "T23:59:59").getTime();
+
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ["ags"] }),
+        qc.cancelQueries({ queryKey: ["freq-agendamentos"] }),
+      ]);
+
+      const previousAgs = qc.getQueriesData<any[]>({ queryKey: ["ags"] });
+      const previousFreq = qc.getQueriesData<any[]>({ queryKey: ["freq-agendamentos"] });
+
+      const patchList = (old: any) => {
+        if (!Array.isArray(old)) return old;
+        return old.map((a: any) => {
+          if (a.paciente_id !== form.paciente_id) return a;
+          const t = new Date(a.data_inicio).getTime();
+          if (t >= startMs && t <= endMs) {
+            return { ...a, status: "ferias" };
+          }
+          return a;
+        });
+      };
+
+      qc.setQueriesData({ queryKey: ["ags"] }, patchList);
+      qc.setQueriesData({ queryKey: ["freq-agendamentos"] }, patchList);
+      setFeriasFieldsOpen(false);
+
+      return { previousAgs, previousFreq };
     },
     onSuccess: () => {
       toast.success("Férias do paciente aplicadas com sucesso!");
       setFeriasFieldsOpen(false);
       onSaved();
     },
-    onError: (err: any) => {
+    onError: (err: any, _vars, context) => {
+      if (context?.previousAgs) {
+        context.previousAgs.forEach(([key, data]) => qc.setQueryData(key, data));
+      }
+      if (context?.previousFreq) {
+        context.previousFreq.forEach(([key, data]) => qc.setQueryData(key, data));
+      }
       toast.error("Erro ao aplicar férias: " + err.message);
-    }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["ags"] });
+      qc.invalidateQueries({ queryKey: ["freq-agendamentos"] });
+      qc.invalidateQueries({ queryKey: ["patient-ags-dialog"] });
+    },
   });
 
   const handleApplyPatientFerias = () => {
@@ -2721,49 +2730,6 @@ Fico à disposição para qualquer dúvida!`;
                     )}
                   </div>
                 </div>
-
-                {feriasFieldsOpen ? (
-                  <div className="rounded-lg border border-sky-200 dark:border-sky-800/30 bg-sky-50/40 dark:bg-sky-950/10 p-3 text-xs space-y-3 mt-3 animate-in slide-in-from-top-2 duration-200">
-                    <div className="font-semibold text-sky-700 dark:text-sky-400 uppercase tracking-wider text-[10px] flex justify-between items-center">
-                      <span>Lançar Período de Férias (Paciente)</span>
-                      <Button type="button" variant="ghost" size="sm" className="h-5 px-1.5 text-[10px] text-muted-foreground hover:text-foreground cursor-pointer" onClick={() => setFeriasFieldsOpen(false)}>
-                        Fechar
-                      </Button>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground leading-normal">
-                      Todos os agendamentos do paciente <strong>{selectedPaciente?.nome}</strong> no período abaixo serão marcados como **FÉRIAS**.
-                    </p>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <Label className="text-[10px] uppercase font-bold text-muted-foreground">Início das Férias</Label>
-                        <Input
-                          type="date"
-                          value={feriasStart}
-                          onChange={(e) => setFeriasStart(e.target.value)}
-                          className="h-8 text-xs"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label className="text-[10px] uppercase font-bold text-muted-foreground">Fim das Férias</Label>
-                        <Input
-                          type="date"
-                          value={feriasEnd}
-                          onChange={(e) => setFeriasEnd(e.target.value)}
-                          className="h-8 text-xs"
-                        />
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="w-full h-8 bg-sky-600 hover:bg-sky-700 text-white font-semibold cursor-pointer animate-pulse"
-                      onClick={() => handleApplyPatientFerias()}
-                      disabled={applyPatientFeriasMutation.isPending}
-                    >
-                      {applyPatientFeriasMutation.isPending ? "Marcando Férias..." : "Confirmar Férias do Paciente"}
-                    </Button>
-                  </div>
-                ) : null}
               </div>
             )}
             <div className="grid grid-cols-2 gap-4">
@@ -3210,6 +3176,14 @@ Fico à disposição para qualquer dúvida!`;
                           if (v === "pago" && form.status === "pago_parcial" && pagamentosParciais.length > 1) {
                             setShowSplitInPago(true);
                           }
+                          if (v === "ferias") {
+                            const fallbackDate = (form.data_inicio || "").split("T")[0] || defaultDateStr;
+                            setFeriasFieldsOpen(true);
+                            setFeriasStart((prev) => prev || fallbackDate);
+                            setFeriasEnd((prev) => prev || fallbackDate);
+                          } else {
+                            setFeriasFieldsOpen(false);
+                          }
                           setForm((prev) => ({ ...prev, status: v as any }));
                         }}
                       >
@@ -3238,6 +3212,55 @@ Fico à disposição para qualquer dúvida!`;
                       </Button>
                     </div>
                   </div>
+
+                  {form.status === "ferias" && feriasFieldsOpen && (
+                    <div className="rounded-lg border border-sky-200 dark:border-sky-800/30 bg-sky-50/40 dark:bg-sky-950/10 p-3 text-xs space-y-3 animate-in slide-in-from-top-2 duration-200">
+                      <div className="font-semibold text-sky-700 dark:text-sky-400 uppercase tracking-wider text-[10px] flex justify-between items-center">
+                        <span>Lançar Período de Férias (Paciente)</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-5 px-1.5 text-[10px] text-muted-foreground hover:text-foreground cursor-pointer"
+                          onClick={() => setFeriasFieldsOpen(false)}
+                        >
+                          Fechar
+                        </Button>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground leading-normal">
+                        Todos os agendamentos do paciente <strong>{selectedPaciente?.nome}</strong> no período abaixo serão marcados como <strong>FÉRIAS</strong>.
+                      </p>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <Label className="text-[10px] uppercase font-bold text-muted-foreground">Início das Férias</Label>
+                          <Input
+                            type="date"
+                            value={feriasStart}
+                            onChange={(e) => setFeriasStart(e.target.value)}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-[10px] uppercase font-bold text-muted-foreground">Fim das Férias</Label>
+                          <Input
+                            type="date"
+                            value={feriasEnd}
+                            onChange={(e) => setFeriasEnd(e.target.value)}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="w-full h-8 bg-sky-600 hover:bg-sky-700 text-white font-semibold cursor-pointer"
+                        onClick={() => handleApplyPatientFerias()}
+                        disabled={applyPatientFeriasMutation.isPending}
+                      >
+                        {applyPatientFeriasMutation.isPending ? "Marcando Férias..." : "Confirmar Férias do Paciente"}
+                      </Button>
+                    </div>
+                  )}
 
                   {/* Campo de Forma de Pagamento quando status for Pago (pagamento único) ou Falta paga */}
                   {((form.status === "pago" && !showSplitInPago) || (form.status === "falta" && pacientePagouFalta === "sim")) && (
@@ -3509,20 +3532,6 @@ Fico à disposição para qualquer dúvida!`;
                         onClick={triggerCancelModal}
                       >
                         <X className="h-4 w-4" /> Cancelar agendamento
-                      </Button>
-                    )}
-                    {editing && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="gap-1.5 text-sky-600 hover:text-sky-700 hover:bg-sky-50 dark:hover:bg-sky-950/20 border-sky-500/20"
-                        onClick={() => {
-                          setFeriasFieldsOpen(true);
-                          setFeriasStart(form.data_inicio.split("T")[0] || "");
-                          setFeriasEnd(form.data_inicio.split("T")[0] || "");
-                        }}
-                      >
-                        <Calendar className="h-4 w-4" /> Férias
                       </Button>
                     )}
                     {editing && (
