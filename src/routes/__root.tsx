@@ -7,18 +7,27 @@ import {
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
 
 import appCss from "../styles.css?url";
 import { AuthProvider } from "@/hooks/useAuth";
 import { Toaster } from "@/components/ui/sonner";
 
-// Auto-recover from Vite deployment chunk skew
+// Auto-recover from Vite deployment chunk skew without swallowing the error as undefined
 if (typeof window !== "undefined") {
-  window.addEventListener("vite:preloadError", (event) => {
-    event.preventDefault();
-    console.warn("Vite chunk preload error detected. Recarregando para nova versão...");
-    window.location.reload();
+  window.addEventListener("vite:preloadError", () => {
+    try {
+      const key = "last_vite_preload_reload";
+      const lastReload = sessionStorage.getItem(key);
+      const now = Date.now();
+      if (!lastReload || now - parseInt(lastReload, 10) > 10000) {
+        sessionStorage.setItem(key, now.toString());
+        window.location.reload();
+      }
+    } catch {
+      window.location.reload();
+    }
   });
 }
 
@@ -47,6 +56,7 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   console.error("Router error:", error);
   const router = useRouter();
+  const [isAutoReloading, setIsAutoReloading] = useState(false);
 
   const isDynamicImportError =
     error?.message?.includes("Failed to fetch dynamically imported module") ||
@@ -59,12 +69,18 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
 
   useEffect(() => {
     if (isDynamicImportError && typeof window !== "undefined") {
-      const key = "last_chunk_reload_" + window.location.pathname;
-      const lastReload = sessionStorage.getItem(key);
-      const now = Date.now();
-      // Auto-reload once within 10 seconds to fetch latest deployed assets
-      if (!lastReload || now - parseInt(lastReload, 10) > 10000) {
-        sessionStorage.setItem(key, now.toString());
+      try {
+        const key = "last_chunk_reload_" + window.location.pathname;
+        const lastReload = sessionStorage.getItem(key);
+        const now = Date.now();
+        // Auto-reload once within 10 seconds to fetch latest deployed assets
+        if (!lastReload || now - parseInt(lastReload, 10) > 10000) {
+          setIsAutoReloading(true);
+          sessionStorage.setItem(key, now.toString());
+          window.location.reload();
+        }
+      } catch {
+        setIsAutoReloading(true);
         window.location.reload();
       }
     }
@@ -73,40 +89,47 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-lg text-center space-y-4">
+        {isDynamicImportError && isAutoReloading && (
+          <Loader2 className="h-7 w-7 animate-spin text-primary mx-auto" />
+        )}
         <h1 className="text-xl font-semibold">
           {isDynamicImportError ? "Atualizando para a versão mais recente..." : "Esta página não carregou"}
         </h1>
         <p className="text-sm text-muted-foreground">
           {isDynamicImportError
-            ? "O sistema recebeu uma atualização recente. Clique no botão abaixo para recarregar com a versão mais atualizada."
+            ? isAutoReloading
+              ? "Aguarde um instante enquanto carregamos a versão mais atualizada do sistema."
+              : "O sistema recebeu uma atualização recente. Clique no botão abaixo para recarregar com a versão mais atualizada."
             : "Algo deu errado ao processar a página."}
         </p>
-        {error?.message && (
+        {!isDynamicImportError && error?.message && (
           <div className="text-left bg-muted/70 p-3 rounded-lg border border-border text-xs font-mono text-destructive break-words max-h-40 overflow-auto">
             {error.message}
           </div>
         )}
-        <div className="flex justify-center gap-2 pt-2">
-          <button
-            onClick={() => {
-              if (isDynamicImportError) {
-                window.location.reload();
-              } else {
-                router.invalidate();
-                reset();
-              }
-            }}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 cursor-pointer"
-          >
-            {isDynamicImportError ? "Atualizar Sistema Agora" : "Tentar novamente"}
-          </button>
-          <a href="/pacientes" className="rounded-md border px-4 py-2 text-sm hover:bg-muted">
-            Voltar a Pacientes
-          </a>
-          <a href="/dashboard" className="rounded-md border px-4 py-2 text-sm hover:bg-muted">
-            Início
-          </a>
-        </div>
+        {(!isDynamicImportError || !isAutoReloading) && (
+          <div className="flex justify-center gap-2 pt-2">
+            <button
+              onClick={() => {
+                if (isDynamicImportError) {
+                  window.location.reload();
+                } else {
+                  router.invalidate();
+                  reset();
+                }
+              }}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 cursor-pointer"
+            >
+              {isDynamicImportError ? "Atualizar Sistema Agora" : "Tentar novamente"}
+            </button>
+            <a href="/pacientes" className="rounded-md border px-4 py-2 text-sm hover:bg-muted">
+              Voltar a Pacientes
+            </a>
+            <a href="/dashboard" className="rounded-md border px-4 py-2 text-sm hover:bg-muted">
+              Início
+            </a>
+          </div>
+        )}
       </div>
     </div>
   );
