@@ -41,7 +41,7 @@ import {
   Activity,
 } from "lucide-react";
 import { toast } from "sonner";
-import { differenceInYears, format } from "date-fns";
+import { differenceInYears, endOfDay, format } from "date-fns";
 import {
   PacienteFormDialog,
   formatBirthDateForDisplay,
@@ -348,15 +348,21 @@ function PacienteDetail() {
                   {paciente.status.replace("_", " ")}
                 </Badge>
                 {paciente.status === "ativo" && (() => {
-                  const latestNonCancelled = (ags || [])
-                    .filter((a: any) => a.status !== "cancelado" && a.data_inicio)
+                  const todayEnd = endOfDay(new Date());
+                  const latestRealizado = (ags || [])
+                    .filter(
+                      (a: any) =>
+                        (a.status === "realizado" || a.status === "pago") &&
+                        a.data_inicio &&
+                        new Date(a.data_inicio) <= todayEnd
+                    )
                     .reduce<string | null>((latest, a: any) => {
                       if (!latest || new Date(a.data_inicio) > new Date(latest)) {
                         return a.data_inicio;
                       }
                       return latest;
                     }, null);
-                  const inatividade = getPacienteInatividadeInfo(latestNonCancelled);
+                  const inatividade = getPacienteInatividadeInfo(latestRealizado);
                   return (
                     <Badge
                       variant="outline"

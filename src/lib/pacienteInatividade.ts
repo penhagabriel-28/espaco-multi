@@ -15,8 +15,8 @@ export function getPacienteInatividadeInfo(
     return {
       status: "sem_sessoes",
       days: null,
-      label: "Sem sessões marcadas",
-      title: "Este paciente ativo ainda não possui sessões agendadas",
+      label: "Sem sessões realizadas",
+      title: "Este paciente ativo ainda não possui sessões com status realizado",
       badgeClass:
         "border-amber-300/80 bg-amber-50/80 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800",
     };
@@ -27,8 +27,8 @@ export function getPacienteInatividadeInfo(
     return {
       status: "sem_sessoes",
       days: null,
-      label: "Sem sessões marcadas",
-      title: "Data de agendamento indisponível",
+      label: "Sem sessões realizadas",
+      title: "Data de atendimento indisponível",
       badgeClass:
         "border-amber-300/80 bg-amber-50/80 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800",
     };
@@ -44,17 +44,14 @@ export function getPacienteInatividadeInfo(
       status: "agendado",
       days: 0,
       label: "0 dias sem marcar",
-      title:
-        diffDays === 0
-          ? `Sessão marcada para hoje (${dateBR})`
-          : `Possui sessão agendada até ${dateBR}`,
+      title: `Última sessão realizada hoje (${dateBR})`,
       badgeClass:
         "border-emerald-300/70 bg-emerald-50/70 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800",
     };
   }
 
   const label = diffDays === 1 ? "1 dia sem marcar" : `${diffDays} dias sem marcar`;
-  const title = `Última sessão marcada em ${dateBR}`;
+  const title = `Última sessão realizada em ${dateBR}`;
 
   if (diffDays >= 30) {
     return {

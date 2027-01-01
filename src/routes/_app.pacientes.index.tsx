@@ -27,7 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Plus, Search, User, Pencil, Trash2, Clock, FileText } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { differenceInYears, format } from "date-fns";
+import { differenceInYears, endOfDay, format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { getPacienteInatividadeInfo } from "@/lib/pacienteInatividade";
 
@@ -120,14 +120,15 @@ function PacientesPage() {
     [pacientes]
   );
 
-  // Última sessão (ou próxima futura) não cancelada de cada paciente ativo
+  // Última sessão realizada (status "realizado" ou "pago") até hoje de cada paciente ativo
   const { data: latestAgByPaciente = {} } = useQuery<Record<string, string>>({
-    queryKey: ["pacientes-latest-agendamento", activePatientIds],
+    queryKey: ["pacientes-latest-realizado", activePatientIds],
     enabled: activePatientIds.length > 0,
     staleTime: 60 * 1000,
     queryFn: async () => {
       const latestMap: Record<string, string> = {};
       const remaining = new Set(activePatientIds);
+      const todayEndIso = endOfDay(new Date()).toISOString();
       let offset = 0;
       const pageSize = 1000;
 
@@ -136,7 +137,8 @@ function PacientesPage() {
           .from("agendamentos")
           .select("paciente_id, data_inicio")
           .in("paciente_id", activePatientIds)
-          .neq("status", "cancelado")
+          .in("status", ["realizado", "pago"])
+          .lte("data_inicio", todayEndIso)
           .order("data_inicio", { ascending: false })
           .range(offset, offset + pageSize - 1);
 
